@@ -9,6 +9,8 @@
 #define INCIPIT_EDICAO_H
 
 #include <QObject>
+#include <QSet>
+#include <QUrl>
 #include <QVariantMap>
 #include <QVariantList>
 #include <QStringList>
@@ -62,6 +64,10 @@ public:
 	// (tipo "sugestao"); montar grava o vídeo em Editados. formato: horizontal | vertical
 	Q_INVOKABLE bool sugerirMontagem(const QStringList &clipes, const QString &pedido, const QString &formato);
 	Q_INVOKABLE bool montar(const QVariantList &trechos, const QString &formato, const QString &nome);
+	// Edita Como Eu: { clipes, pedido (descrição), roteiro, formato, anteriores: [{clipe, inicio, fim, entra, nota}] }
+	Q_INVOKABLE bool sugerirEdicao(const QVariantMap &entrada);
+	// vídeo do PC (o bruto) escolhido pela pessoa na caixa de arquivo: passa a valer como clipe nesta sessão do app
+	Q_INVOKABLE QVariantMap adicionarVideo(const QUrl &arquivo);
 	// Edita Como Eu: chave de API da Anthropic da pessoa. Confere com a Anthropic antes de guardar no cofre (DPAPI)
 	Q_INVOKABLE void conectarClaude(const QString &chave);
 	Q_INVOKABLE void desconectarClaude();
@@ -114,6 +120,8 @@ private:
 	QString m_modo = QStringLiteral("editar");
 	QString m_plano;                 // arquivo do plano da montagem
 	bool m_testandoChave = false;
+	QSet<QString> m_videosDoPc;      // caminhos (canônicos, minúsculos) que a pessoa escolheu na caixa de arquivo
+	QString videoPermitido(const QString &c) const;
 
 	QProcess *m_proc = nullptr;
 	void *m_job = nullptr;

@@ -31,10 +31,10 @@
 // ---------------------------------------------------------------- o pacote de edição
 // Montado por edicao/pacote/montar_pacote.py e publicado como asset de um release próprio (não o Latest) em
 // dalmor0/incipit-releases. O Play só usa o arquivo se o tamanho e o SHA-256 baterem com estes.
-static const char *PACOTE_VERSAO = "1.1.0";
-static const char *PACOTE_URL = "https://github.com/dalmor0/incipit-releases/releases/download/edicao-1.1.0/IncipitPlay-Edicao-1.1.0.zip";
-static const char *PACOTE_SHA256 = "56e226271c93eb7e8b4156dfb816499208da328f99df254968dab504ff1974e6";
-static const qint64 PACOTE_TAMANHO = 151664475;
+static const char *PACOTE_VERSAO = "1.1.1";
+static const char *PACOTE_URL = "https://github.com/dalmor0/incipit-releases/releases/download/edicao-1.1.1/IncipitPlay-Edicao-1.1.1.zip";
+static const char *PACOTE_SHA256 = "b6fcf440e9d948253ed355573ce0bb9407a3acb3b8732ed20f336b9d94e6b394";
+static const qint64 PACOTE_TAMANHO = 145900621;
 static const qint64 ESPACO_MINIMO = qint64(3) * 1024 * 1024 * 1024;   // pacote aberto + leitor de fala (1,5 GB) + folga
 
 IncipitEdicao *IncipitEdicao::instance()
@@ -639,8 +639,9 @@ bool IncipitEdicao::abrirVideo(const QString &arquivo) const
 {
 	const QFileInfo fi(arquivo);
 	const QString ext = fi.suffix().toLower();
-	if(!fi.isFile() || !(ext == QStringLiteral("mp4") || ext == QStringLiteral("mkv") || ext == QStringLiteral("mov"))
-		|| !dentroDe(arquivo, ClipRecorder::instance()->clipsDir()))
+	const bool doPc = fi.isFile() && m_videosDoPc.contains(fi.canonicalFilePath().toLower());
+	if(!doPc && (!fi.isFile() || !(ext == QStringLiteral("mp4") || ext == QStringLiteral("mkv") || ext == QStringLiteral("mov"))
+		|| !dentroDe(arquivo, ClipRecorder::instance()->clipsDir())))
 		return false;
 	return QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absoluteFilePath()));
 }
@@ -711,6 +712,70 @@ static QString clipeDaBiblioteca(const QString &c)
 	return alvo;
 }
 
+QString IncipitEdicao::videoPermitido(const QString &c) const
+{
+	const QString ok = clipeDaBiblioteca(c);
+	if(!ok.isEmpty())
+		return ok;
+	const QFileInfo fi(c);
+	if(fi.isFile() && m_videosDoPc.contains(fi.canonicalFilePath().toLower()))
+		return fi.canonicalFilePath();
+	return QString();
+}
+
+QVariantMap IncipitEdicao::adicionarVideo(const QUrl &arquivo)
+{
+	const QFileInfo fi(arquivo.isLocalFile() ? arquivo.toLocalFile() : arquivo.toString());
+	const QString ext = fi.suffix().toLower();
+	static const QStringList exts = {QStringLiteral("mp4"), QStringLiteral("mov"), QStringLiteral("mkv"), QStringLiteral("webm")};
+	if(!fi.isFile() || !exts.contains(ext))
+		return {{QStringLiteral("erro"), QStringLiteral("Esse arquivo não é um vídeo que o Play edita (mp4, mov, mkv ou webm).")}};
+	if(fi.size() > qint64(8) * 1024 * 1024 * 1024)
+		return {{QStringLiteral("erro"), QStringLiteral("O vídeo é grande demais pra editar (mais de 8 GB).")}};
+	const QString c = fi.canonicalFilePath();
+	m_videosDoPc.insert(c.toLower());
+	return {{QStringLiteral("caminho"), c}, {QStringLiteral("nome"), fi.completeBaseName()},
+		{QStringLiteral("segundos"), 0}, {QStringLiteral("miniatura"), QString()}, {QStringLiteral("criado"), fi.lastModified()},
+		{QStringLiteral("origem"), QStringLiteral("pc")}};
+}
+
+bool IncipitEdicao::sugerirEdicao(const QVariantMap &e)
+{
+	QJsonArray lista;
+	for(const QVariant &v : e.value(QStringLiteral("clipes")).toList())
+	{
+		const QString ok = videoPermitido(v.toString());
+		if(!ok.isEmpty() && lista.size() < 30 && !lista.contains(QDir::toNativeSeparators(ok)))
+			lista.append(QDir::toNativeSeparators(ok));
+	}
+	if(lista.isEmpty())
+	{
+		m_motivo = QStringLiteral("Escolha pelo menos um clipe ou um vídeo do PC.");
+		definir(QStringLiteral("erro"), 0, QString());
+		return false;
+	}
+	QJsonArray ant;
+	for(const QVariant &v : e.value(QStringLiteral("anteriores")).toList())
+	{
+		const QVariantMap t = v.toMap();
+		if(ant.size() >= 200)
+			break;
+		ant.append(QJsonObject{
+			{QStringLiteral("clipe"), QDir::toNativeSeparators(t.value(QStringLiteral("clipe")).toString().left(1000))},
+			{QStringLiteral("inicio"), t.value(QStringLiteral("inicio")).toDouble()},
+			{QStringLiteral("fim"), t.value(QStringLiteral("fim")).toDouble()},
+			{QStringLiteral("entra"), t.value(QStringLiteral("entra"), true).toBool()},
+			{QStringLiteral("nota"), t.value(QStringLiteral("nota")).toString().left(400)}});
+	}
+	const QString formato = e.value(QStringLiteral("formato")).toString();
+	return comecarModo(QStringLiteral("sugerir"), QJsonObject{
+		{QStringLiteral("clipes"), lista},
+		{QStringLiteral("pedido"), e.value(QStringLiteral("pedido")).toString().left(2000)},
+		{QStringLiteral("roteiro"), e.value(QStringLiteral("roteiro")).toString().left(20000)},
+		{QStringLiteral("anteriores"), ant},
+		{QStringLiteral("formato"), formato == QStringLiteral("vertical") ? formato : QStringLiteral("horizontal")}});
+}
+
 bool IncipitEdicao::sugerirMontagem(const QStringList &clipes, const QString &pedido, const QString &formato)
 {
 	QJsonArray lista;
@@ -740,7 +805,7 @@ bool IncipitEdicao::montar(const QVariantList &trechos, const QString &formato, 
 		const QVariantMap t = v.toMap();
 		if(!t.value(QStringLiteral("entra"), true).toBool())
 			continue;
-		const QString ok = clipeDaBiblioteca(t.value(QStringLiteral("clipe")).toString());
+		const QString ok = videoPermitido(t.value(QStringLiteral("clipe")).toString());
 		const double a = t.value(QStringLiteral("inicio")).toDouble(), b = t.value(QStringLiteral("fim")).toDouble();
 		if(ok.isEmpty() || !(b > a) || a < 0 || lista.size() >= 200)
 			continue;

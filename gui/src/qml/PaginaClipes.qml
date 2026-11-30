@@ -1,7 +1,8 @@
 // Aba Clipes: o atalho que guarda os últimos segundos, a edição automática (ClipesEdicao) e a biblioteca.
 // Cada clipe tem "Mandar pra edição": abre a caixa do pedido (EdicaoPedido) e o vídeo sai pronto pra postar.
 // Clipe automático: o Play salva sozinho os momentos fortes (som do jogo e, se a pessoa quiser, o microfone).
-// Montagem: marque vários clipes e "Montar vídeo" abre a ClipesMontagem (o que entra, o que sai, exportar).
+// Edita Como Eu: todo clipe salvo aparece lá pra escolher. A pessoa marca os que vão pra edição e abre, ou liga a
+// edição automática (cada clipe salvo entra numa fila e sai editado sozinho).
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
@@ -46,6 +47,31 @@ InPagina {
         montando = true;
     }
     function recarregar() { lista = Clips.library(); }
+
+    // edição automática: fila dos clipes salvos, um por vez
+    property var filaEdicao: []
+    function entrarNaFila(caminho) {
+        if (!cfg.guardado.edAuto || !caminho) return;
+        filaEdicao = filaEdicao.concat([caminho]);
+    }
+    Connections {
+        target: Clips
+        function onClipSaved(path, title, seconds) { cl.entrarNaFila(path); }
+        function onAutoClipSaved(path, score) { cl.entrarNaFila(path); }
+    }
+    Timer {
+        interval: 4000
+        repeat: true
+        running: cl.filaEdicao.length > 0
+        onTriggered: {
+            if (cl.montando || !(Edicao.estado === "livre" || Edicao.estado === "pronto")) return;
+            const c = cl.filaEdicao[0];
+            cl.filaEdicao = cl.filaEdicao.slice(1);
+            const est = cl.cfg.guardado.edEstilo;
+            Edicao.editar(c, { pedido: "", layout: cl.cfg.guardado.edLayout, estilo: est === "nenhuma" ? "" : est,
+                               semLegenda: est === "nenhuma", camera: cl.cfg.camera, musica: cl.cfg.guardado.edMusica });
+        }
+    }
     function avisar(t, bom) { aviso = t; avisoBom = bom; }
 
     Connections {
@@ -190,6 +216,22 @@ InPagina {
                 InTexto { Layout.fillWidth: true; tipo: "pequeno"; text: root.t("Grito e risada contam como momento forte. O Play só mede o volume enquanto você joga; nada é gravado nem sai do PC.") }
             }
 
+            InTexto { text: root.t("Edição dos clipes"); font.weight: Font.DemiBold; Layout.preferredWidth: 180; Layout.alignment: Qt.AlignVCenter }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 12
+                InOpcao { texto: root.t("Eu escolho quais vão"); marcada: !cl.cfg.guardado.edAuto; onClicked: cl.cfg.guardado.edAuto = false }
+                InOpcao { texto: root.t("Todo clipe salvo vai sozinho"); marcada: cl.cfg.guardado.edAuto; onClicked: cl.cfg.guardado.edAuto = true }
+            }
+            Item { visible: cl.cfg.guardado.edAuto; Layout.preferredWidth: 1; Layout.preferredHeight: 1 }
+            InTexto {
+                visible: cl.cfg.guardado.edAuto
+                Layout.fillWidth: true
+                tipo: "pequeno"
+                text: root.t("Cada clipe sai na vertical, com legenda, na pasta Editados. Um por vez, depois que o jogo fecha.")
+                      + (cl.filaEdicao.length > 0 ? " " + root.t("%1 na fila agora.").arg(cl.filaEdicao.length) : "")
+            }
+
             InTexto { text: root.t("Atalho"); font.weight: Font.DemiBold; Layout.preferredWidth: 180; Layout.alignment: Qt.AlignVCenter }
             InEscolha {
                 Layout.preferredWidth: 320
@@ -280,16 +322,16 @@ InPagina {
                 Layout.fillWidth: true
                 Layout.maximumWidth: Number.POSITIVE_INFINITY
                 spacing: 4
-                InTexto { tipo: "titulo"; text: root.t("Montar um vídeo") }
+                InTexto { tipo: "titulo"; text: "Edita Como Eu" }
                 InTexto {
                     Layout.fillWidth: true
                     tipo: "apoio"
-                    text: cl.nMarcados === 0 ? root.t("Marque os clipes que vão pro vídeo. Depois você escolhe o que entra e o que sai de cada um.")
+                    text: cl.nMarcados === 0 ? root.t("Todo clipe salvo aparece lá pra escolher. Marque aqui os que vão pra edição, ou abra e escolha lá dentro.")
                         : cl.nMarcados === 1 ? root.t("1 clipe marcado.") : root.t("%1 clipes marcados.").arg(cl.nMarcados)
                 }
             }
             InBotao { visible: cl.nMarcados > 0; tipo: "quieto"; text: root.t("Desmarcar"); onClicked: cl.marcados = ({}) }
-            InBotao { tipo: "forte"; icone: "video"; enabled: cl.nMarcados > 0; text: root.t("Montar vídeo"); onClicked: cl.abrirMontagem() }
+            InBotao { tipo: "forte"; icone: "video"; text: cl.nMarcados > 0 ? root.t("Mandar pro Edita Como Eu") : root.t("Abrir o Edita Como Eu"); onClicked: cl.abrirMontagem() }
         }
         Flow {
             Layout.fillWidth: true

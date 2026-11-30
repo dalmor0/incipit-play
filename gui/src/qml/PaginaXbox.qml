@@ -89,4 +89,26 @@ InPagina {
         tipo: "pequeno"
         text: root.t("Sem Xbox na conta, a página da Microsoft mostra a lista vazia. Controle no USB ou Bluetooth funciona.")
     }
+
+    // clipe no Xbox: a janela é a página da Microsoft, o Play não recebe o vídeo; hoje só pelo OBS
+    InCartao {
+        Layout.topMargin: 8
+        RowLayout {
+            spacing: 10
+            InTexto { tipo: "titulo"; text: root.t("Clipes do Xbox") }
+            Rectangle {
+                implicitWidth: seloXbox.implicitWidth + 14
+                implicitHeight: 22
+                color: root.tema.destaqueFraco
+                border.width: 1
+                border.color: root.tema.destaque
+                Text { id: seloXbox; anchors.centerIn: parent; text: root.t("Em breve"); color: root.tema.texto; font.family: root.tema.sans; font.pixelSize: 13; font.weight: Font.DemiBold }
+            }
+        }
+        InTexto {
+            Layout.fillWidth: true
+            tipo: "apoio"
+            text: root.t("O clipe automático e o atalho ainda não pegam o jogo do Xbox, porque ele roda na página da Microsoft. Enquanto isso, com o OBS gravando a janela, o atalho salva o Replay Buffer dele (Clipes > Opções > Lives no OBS).")
+        }
+    }
 }

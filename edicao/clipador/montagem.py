@@ -170,13 +170,39 @@ SISTEMA = (
     "acontecendo) e termina logo depois da reação; corte menu, carregamento e tela parada; não repita o mesmo lance; "
     "respeite o pedido (duração, assunto, ordem) quando ele existir; sem pedido, mire num vídeo de 30 a 90 s. "
     "Use só tempos que existem dentro de cada clipe. O motivo de cada trecho é uma frase curta em português do "
-    "Brasil, sem travessão, dizendo o que acontece ali. O título tem até 6 palavras."
+    "Brasil, sem travessão, dizendo o que acontece ali. O título tem até 6 palavras. "
+    "Se vier um roteiro, ele manda: siga a ordem dele e procure na fala o trecho de cada parte. "
+    "Se vier a escolha anterior com pedidos de mudança, refaça a lista atendendo cada pedido e mantenha o resto "
+    "como estava; trecho marcado como fora pelo jogador não volta."
 )
 
 
-def _mensagem(clipes, pedido, formato):
+def _anteriores(anteriores, clipes):
+    """A escolha que a pessoa já tem na tela, com o que ela pediu pra mudar em cada trecho."""
+    idx = {str(Path(c["clipe"])).lower(): i for i, c in enumerate(clipes)}
+    linhas = []
+    for k, t in enumerate(anteriores[:200]):
+        i = idx.get(str(Path(str(t.get("clipe", "")))).lower())
+        if i is None:
+            continue
+        try:
+            a, b = float(t.get("inicio", 0)), float(t.get("fim", 0))
+        except (TypeError, ValueError):
+            continue
+        estado = "fora (o jogador tirou)" if t.get("entra") is False else "entra"
+        nota = str(t.get("nota") or "").strip()[:400]
+        linhas.append(f"{k + 1}. clipe {i}, {a:.1f} a {b:.1f} s, {estado}" + (f". Pedido de mudança: {nota}" if nota else ""))
+    return linhas
+
+
+def _mensagem(clipes, pedido, formato, roteiro="", anteriores=None):
     partes = [f"Pedido do jogador: {pedido.strip() or '(sem pedido: escolha os melhores momentos)'}",
               f"Formato do vídeo: {'vertical (Reels, TikTok, Shorts)' if formato == 'vertical' else 'horizontal (YouTube)'}", ""]
+    if roteiro.strip():
+        partes += ["Roteiro do jogador (siga a ordem):", roteiro.strip(), ""]
+    linhas = _anteriores(anteriores or [], clipes)
+    if linhas:
+        partes += ["Escolha anterior, na ordem da tela:"] + linhas + [""]
     for i, c in enumerate(clipes):
         partes.append(f"## Clipe {i}: {c['nome']}")
         partes.append(f"Jogo: {c['jogo'] or 'não informado'} · duração {c['duracao']:.1f} s"
@@ -191,46 +217,76 @@ def _mensagem(clipes, pedido, formato):
     return "\n".join(partes)
 
 
-def escolher_com_claude(clipes, pedido, formato, chave_api, modelo=None):
-    """Pergunta pro Claude da pessoa. Devolve (titulo, explicacao, trechos crus) ou levanta Falha com o motivo."""
-    try:
-        import anthropic
-    except ImportError as e:
-        raise Falha("Falta uma parte do editor pra falar com o Claude. Atualize o Incipit Play.", repr(e))
-    cliente = anthropic.Anthropic(api_key=chave_api, max_retries=2, timeout=120.0)
-    try:
-        r = cliente.beta.messages.create(
-            model=modelo or os.environ.get("INCIPIT_CLAUDE_MODELO") or MODELO_PADRAO,
-            max_tokens=4000,
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-            output_config={"effort": "low", "format": {"type": "json_schema", "schema": ESQUEMA}},
-            system=SISTEMA,
-            messages=[{"role": "user", "content": _mensagem(clipes, pedido, formato)}],
-        )
-    except anthropic.AuthenticationError as e:
-        raise Falha("A Anthropic recusou a sua chave. Confira em Configurações > Edita Como Eu.", repr(e)[-300:])
-    except anthropic.PermissionDeniedError as e:
-        raise Falha("A sua chave não tem permissão pra esse modelo. Confira a conta na Anthropic.", repr(e)[-300:])
-    except anthropic.RateLimitError as e:
-        raise Falha("A sua conta na Anthropic chegou no limite agora. Tente de novo em alguns minutos.", repr(e)[-300:])
-    except anthropic.APIStatusError as e:
-        txt = str(e).lower()
-        if "credit" in txt or "billing" in txt or "balance" in txt:
-            raise Falha("A sua conta na Anthropic está sem crédito. Coloque crédito em platform.claude.com.", repr(e)[-300:])
-        raise Falha("A Anthropic não respondeu direito. Tente de novo.", repr(e)[-300:])
-    except anthropic.APIConnectionError as e:
-        raise Falha("Sem conexão com a Anthropic. Confira a internet.", repr(e)[-300:])
-    if r.stop_reason == "refusal":
+API_VERSAO = "2026-10-21"          # a mesma que o SDK oficial manda (anthropic 2.8.0)
+API_BETA = "server-side-fallback-2026-07-01"
+
+
+def _chamar_api(corpo, chave_api, tentativas=3, espera=1.5):
+    """POST /v1/messages com a chave da pessoa. HTTP direto (urllib) em vez do SDK: no pacote embutido o SDK são
+    2.800 arquivos e levou 3,5 min só pra carregar no Windows com antivírus (medido em 30/11). Devolve o JSON da
+    resposta ou levanta Falha com a frase pra pessoa."""
+    import urllib.error
+    import urllib.request
+    url = (os.environ.get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com").rstrip("/") + "/v1/messages"
+    dados = json.dumps(corpo).encode("utf-8")
+    cab = {"x-api-key": chave_api, "anthropic-version": API_VERSAO, "anthropic-beta": API_BETA,
+           "content-type": "application/json", "user-agent": "IncipitPlay-EditaComoEu"}
+    ultimo = None
+    for n in range(tentativas):
+        req = urllib.request.Request(url, data=dados, headers=cab, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=180) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            texto = e.read().decode("utf-8", "replace")[:2000]
+            ultimo = f"HTTP {e.code} {texto[-300:]}"
+            if e.code == 401:
+                raise Falha("A Anthropic recusou a sua chave. Confira em Configurações > Edita Como Eu.", ultimo)
+            if e.code == 403:
+                raise Falha("A sua chave não tem permissão pra esse modelo. Confira a conta na Anthropic.", ultimo)
+            baixo = texto.lower()
+            if "credit" in baixo or "billing" in baixo or "balance" in baixo:
+                raise Falha("A sua conta na Anthropic está sem crédito. Coloque crédito em platform.claude.com.", ultimo)
+            repetir = e.code in (408, 409, 429, 529) or e.code >= 500
+            if (e.headers.get("x-should-retry") or "").lower() == "false":
+                repetir = False
+            if not repetir or n == tentativas - 1:
+                if e.code == 429:
+                    raise Falha("A sua conta na Anthropic chegou no limite agora. Tente de novo em alguns minutos.", ultimo)
+                raise Falha("A Anthropic não respondeu direito. Tente de novo.", ultimo)
+            try:
+                pausa = min(30.0, float(e.headers.get("retry-after") or 0)) or espera * (2 ** n)
+            except ValueError:
+                pausa = espera * (2 ** n)
+            time.sleep(pausa)
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            ultimo = repr(e)[-300:]
+            if n == tentativas - 1:
+                raise Falha("Sem conexão com a Anthropic. Confira a internet.", ultimo)
+            time.sleep(espera * (2 ** n))
+    raise Falha("A Anthropic não respondeu direito. Tente de novo.", ultimo)
+
+
+def escolher_com_claude(clipes, pedido, formato, chave_api, modelo=None, roteiro="", anteriores=None):
+    """Pergunta pro Claude da pessoa. Devolve (titulo, explicacao, trechos crus, gasto) ou levanta Falha com o motivo."""
+    r = _chamar_api({
+        "model": modelo or os.environ.get("INCIPIT_CLAUDE_MODELO") or MODELO_PADRAO,
+        "max_tokens": 4000,
+        "fallbacks": "default",
+        "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": ESQUEMA}},
+        "system": SISTEMA,
+        "messages": [{"role": "user", "content": _mensagem(clipes, pedido, formato, roteiro, anteriores)}],
+    }, chave_api)
+    if r.get("stop_reason") == "refusal":
         raise Falha("O Claude não quis escolher esses trechos. O motor local escolhe no lugar.", "refusal")
-    texto = next((b.text for b in r.content if getattr(b, "type", "") == "text"), "")
+    texto = next((b.get("text", "") for b in (r.get("content") or []) if b.get("type") == "text"), "")
     try:
         d = json.loads(texto)
     except ValueError as e:
         raise Falha("A resposta do Claude veio cortada. Tente de novo.", repr(e))
-    uso = getattr(r, "usage", None)
-    gasto = {"entrada": getattr(uso, "input_tokens", 0) or 0, "saida": getattr(uso, "output_tokens", 0) or 0, "modelo": r.model}
-    return d.get("titulo", "")[:80], d.get("explicacao", "")[:600], d.get("trechos", []), gasto
+    uso = r.get("usage") or {}
+    gasto = {"entrada": uso.get("input_tokens", 0) or 0, "saida": uso.get("output_tokens", 0) or 0, "modelo": r.get("model", "")}
+    return str(d.get("titulo", ""))[:80], str(d.get("explicacao", ""))[:600], d.get("trechos", []), gasto
 
 
 def validar(trechos, clipes):
@@ -263,6 +319,8 @@ def sugerir(a, cancelado, pasta_cache, chave):
     if not caminhos:
         raise Falha("Escolha pelo menos um clipe pra montar.")
     pedido = str(e.get("pedido") or "")[:2000]
+    roteiro = str(e.get("roteiro") or "")[:20000]
+    anteriores = e.get("anteriores") if isinstance(e.get("anteriores"), list) else []
     formato = "vertical" if e.get("formato") == "vertical" else "horizontal"
     chave_api = os.environ.get("INCIPIT_CLAUDE_CHAVE", "").strip()
     from . import pedido as ped
@@ -282,13 +340,17 @@ def sugerir(a, cancelado, pasta_cache, chave):
     trechos = []
     if chave_api:
         try:
-            titulo, explicacao, crus, gasto = escolher_com_claude(clipes, pedido, formato, chave_api)
+            titulo, explicacao, crus, gasto = escolher_com_claude(clipes, pedido, formato, chave_api,
+                                                                  roteiro=roteiro, anteriores=anteriores)
             trechos = validar(crus, clipes)
             quem = "claude"
             if not trechos:
                 aviso = "O Claude não devolveu nenhum trecho que dava pra usar. O motor local escolheu no lugar."
         except Falha as f:
             aviso = f.motivo + " O motor local escolheu no lugar."
+    if not trechos and anteriores and any(str(t.get("nota") or "").strip() for t in anteriores):
+        # sem o Claude não dá pra atender pedido escrito: devolve o que a pessoa tinha, e avisa
+        aviso = (aviso + " " if aviso else "") + "Pedido de mudança escrito só funciona com o Claude conectado. Ajuste o começo e o fim na mão."
     if not trechos:
         quem = "local"
         trechos = validar([{"clipe": i, "inicio": c["sugerido"][0], "fim": c["sugerido"][1],
@@ -299,6 +361,7 @@ def sugerir(a, cancelado, pasta_cache, chave):
                                for i, c in enumerate(clipes)], clipes)
     resumo = {"quem": quem, "titulo": titulo, "explicacao": explicacao, "aviso": aviso, "formato": formato,
               "trechos": trechos, "clipes": [{k: c[k] for k in ("clipe", "nome", "jogo", "duracao", "sugerido")} for c in clipes],
+              "roteiro": bool(roteiro.strip()),
               "gasto": gasto, "segundos": round(time.time() - t0, 1)}
     Path(a.saida).mkdir(parents=True, exist_ok=True)
     avisar("sugestao", **resumo)

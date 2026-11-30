@@ -20,14 +20,13 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSAO = "1.1.0"
+VERSAO = "1.1.1"
 PY = ("https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip", "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3")
 FFMPEG = ("https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip", "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba")
 PACOTES = ["faster-whisper==1.2.1", "ctranslate2==4.8.2", "onnxruntime==1.30.0", "tokenizers==0.23.2",
            "opencv-python-headless==5.0.0.93", "numpy==2.5.3", "tqdm==4.70.1", "colorama", "pyyaml",
-           "flatbuffers", "packaging", "protobuf",
-           # Edita Como Eu: fala com o Claude da conta da pessoa (chave de API dela)
-           "anthropic==2.8.0"]
+           "flatbuffers", "packaging", "protobuf"]
+# Edita Como Eu fala com a API da Anthropic por HTTP direto (montagem.py): o SDK eram 2.800 arquivos e 3,5 min de import
 FORA = ["av", "huggingface_hub", "requests", "urllib3", "charset_normalizer", "fsspec",
         "filelock", "hf_xet", "pip", "setuptools", "sympy", "mpmath"]
 EDICAO = Path(__file__).resolve().parent.parent

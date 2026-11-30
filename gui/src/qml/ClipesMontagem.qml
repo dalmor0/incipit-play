@@ -1,9 +1,12 @@
-// Montagem: os clipes marcados viram um vídeo só. Cada clipe vira um trecho com começo e fim; a pessoa decide o que
-// entra e o que sai, muda a ordem e exporta. "Escolher os trechos" pede a sugestão ao motor (ou ao Claude da conta
-// da pessoa, quando ela conectou a chave em Configurações > Contas conectadas).
+// Edita Como Eu dentro do Play: os clipes (e vídeos do PC) viram um vídeo só. A pessoa descreve o que quer e cola o
+// roteiro se tiver; "Pesquisar e mostrar as opções" traz os trechos pra ela aprovar, negar, pedir mudança e mudar a
+// ordem; "Gerar automático" escolhe e já monta. A escolha usa o Claude da conta da pessoa (chave dela em
+// Configurações > Contas conectadas) ou, sem chave, o motor local.
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
+import QtQuick.Controls.Basic as B
+import QtQuick.Dialogs
 
 import org.streetpea.chiaking
 
@@ -16,6 +19,10 @@ ColumnLayout {
     property string quem: ""          // claude | local | "" (ainda ninguém sugeriu)
     property string explicacao: ""
     property string aviso: ""
+    property string roteiro: ""
+    property bool automatico: false   // "Gerar automático": monta assim que a sugestão chegar
+    property bool escolhendoClipes: false
+    property var biblioteca: []
     signal voltar()
     spacing: 16
 
@@ -23,7 +30,9 @@ ColumnLayout {
     readonly property bool rodando: minha && (Edicao.estado === "editando" || Edicao.estado === "baixando" || Edicao.estado === "fila")
     readonly property bool ocupadaPorOutra: !minha && (Edicao.estado === "editando" || Edicao.estado === "baixando" || Edicao.estado === "fila")
     readonly property var entram: trechos.filter(t => t.entra)
-    readonly property real total: entram.reduce((a, t) => a + Math.max(0, t.fim - t.inicio), 0)
+    readonly property real total: entram.reduce((a, t) => a + Math.max(0, Math.min(t.fim, t.duracao || t.fim) - t.inicio), 0)
+    readonly property int nNotas: trechos.filter(t => (t.nota || "").trim() !== "").length
+    readonly property bool temDoPc: trechos.some(t => t.origem === "pc" && !(t.duracao > 0))
 
     function chave(c) { return String(c || "").replace(/\\/g, "/").toLowerCase(); }
     function tempo(s) {
@@ -37,8 +46,8 @@ ColumnLayout {
     function iniciar(clipes) {
         trechos = clipes.map(c => ({ clipe: c.caminho, nome: c.nome, miniatura: c.miniatura || "", criado: c.criado,
                                      origem: c.origem || "", duracao: c.segundos || 0, inicio: 0, fim: c.segundos || 0,
-                                     motivo: "", entra: true }));
-        quem = ""; explicacao = ""; aviso = "";
+                                     motivo: "", entra: true, nota: "", alterando: false }));
+        quem = ""; explicacao = ""; aviso = ""; automatico = false; escolhendoClipes = false;
         if (Edicao.estado === "pronto" || Edicao.estado === "erro") Edicao.fechar();
     }
     function mudar(i, campo, valor) {
@@ -56,12 +65,28 @@ ColumnLayout {
         const x = t[i]; t[i] = t[j]; t[j] = x;
         trechos = t;
     }
-    function sugerir() {
-        const vistos = {}, lista = [];
-        for (const t of trechos) { const k = chave(t.clipe); if (!vistos[k]) { vistos[k] = true; lista.push(t.clipe); } }
-        aviso = "";
-        Edicao.sugerirMontagem(lista, pedido, formato);
+    function trechoDe(c) {
+        const s = c.segundos || 0;
+        return { clipe: c.caminho, nome: c.nome, miniatura: c.miniatura || "", criado: c.criado, origem: c.origem || "",
+                 duracao: s, inicio: 0, fim: s > 0 ? s : 36000, motivo: "", entra: true, nota: "", alterando: false };
     }
+    function adicionar(c) {
+        if (trechos.some(t => chave(t.clipe) === chave(c.caminho))) return;
+        trechos = trechos.concat([trechoDe(c)]);
+    }
+    function lista() {
+        const vistos = {}, l = [];
+        for (const t of trechos) { const k = chave(t.clipe); if (!vistos[k]) { vistos[k] = true; l.push(t.clipe); } }
+        return l;
+    }
+    // comMudancas: manda a lista da tela com os pedidos de mudança de cada trecho
+    function sugerir(comMudancas) {
+        aviso = "";
+        Edicao.sugerirEdicao({ clipes: lista(), pedido: pedido, roteiro: roteiro, formato: formato,
+                               anteriores: comMudancas ? trechos.map(t => ({ clipe: t.clipe, inicio: t.inicio, fim: t.fim, entra: t.entra, nota: t.nota || "" })) : [] });
+    }
+    function gerarAutomatico() { automatico = true; sugerir(false); }
+    function gerar() { Edicao.montar(entram, formato, nome.text); }
     function aplicarSugestao(r) {
         const base = {};
         for (const t of trechos) if (!base[chave(t.clipe)]) base[chave(t.clipe)] = t;
@@ -70,10 +95,14 @@ ColumnLayout {
             const b = base[chave(s.clipe)];
             if (!b) continue;
             usados[chave(s.clipe)] = true;
-            novos.push(Object.assign({}, b, { inicio: s.inicio, fim: s.fim, motivo: s.motivo || "", entra: true }));
+            novos.push(Object.assign({}, b, { inicio: s.inicio, fim: s.fim, motivo: s.motivo || "", entra: true, nota: "", alterando: false }));
         }
         // o que ficou de fora continua na lista, desmarcado: a pessoa pode pôr de volta
-        for (const k in base) if (!usados[k]) novos.push(Object.assign({}, base[k], { inicio: 0, fim: base[k].duracao, motivo: root.t("Ficou de fora da sugestão."), entra: false }));
+        for (const k in base) if (!usados[k]) novos.push(Object.assign({}, base[k], { inicio: 0, fim: base[k].duracao || base[k].fim, motivo: root.t("Ficou de fora da sugestão."), entra: false, nota: "", alterando: false }));
+        // a duração dos vídeos do PC chega na sugestão
+        const dur = {};
+        for (const c of (r.clipes || [])) dur[chave(c.clipe)] = c.duracao;
+        for (const t of novos) if (!(t.duracao > 0) && dur[chave(t.clipe)]) { t.duracao = dur[chave(t.clipe)]; t.fim = Math.min(t.fim, t.duracao); }
         trechos = novos;
         quem = r.quem || "local";
         explicacao = r.explicacao || "";
@@ -87,6 +116,9 @@ ColumnLayout {
             if (ok && Edicao.modo === "sugerir" && Edicao.resultado.tipo === "sugestao") {
                 mt.aplicarSugestao(Edicao.resultado);
                 Edicao.fechar();
+                if (mt.automatico) { mt.automatico = false; Qt.callLater(mt.gerar); }
+            } else if (!ok) {
+                mt.automatico = false;
             }
         }
     }
@@ -98,7 +130,7 @@ ColumnLayout {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 2
-            InTexto { tipo: "secao"; text: root.t("Montagem") }
+            InTexto { tipo: "secao"; text: "Edita Como Eu" }
             InTexto {
                 tipo: "apoio"
                 text: (mt.entram.length === 1 ? root.t("1 trecho entra") : root.t("%1 trechos entram").arg(mt.entram.length))
@@ -108,29 +140,123 @@ ColumnLayout {
         InBotao { tipo: "quieto"; icone: "voltar"; text: root.t("Voltar aos clipes"); enabled: !mt.rodando; onClicked: mt.voltar() }
     }
 
-    // ------------------------------------------------------------ quem escolhe
+    FileDialog {
+        id: escolherVideo
+        title: root.t("Escolha o vídeo")
+        nameFilters: [root.t("Vídeos (*.mp4 *.mov *.mkv *.webm)")]
+        fileMode: FileDialog.OpenFiles
+        onAccepted: {
+            for (const u of selectedFiles) {
+                const r = Edicao.adicionarVideo(u);
+                if (r.erro) { mt.aviso = root.t(r.erro); continue; }
+                mt.adicionar(r);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ 1. material, descrição e roteiro
     InCartao {
-        InTexto { tipo: "titulo"; text: root.t("Escolher os trechos"); Layout.bottomMargin: -8 }
+        InTexto { tipo: "titulo"; text: root.t("1. O que vai pra edição"); Layout.bottomMargin: -8 }
         InTexto {
             Layout.fillWidth: true
             tipo: "apoio"
-            text: Edicao.claudeConectado
-                ? root.t("O Claude da sua conta assiste a fala e os lances de cada clipe e escolhe o que entra. Depois você muda o que quiser.")
-                : root.t("O Play escolhe o trecho mais forte de cada clipe. Com o Claude da sua conta conectado, a escolha segue a fala e o seu pedido.")
+            text: mt.trechos.length === 0 ? root.t("Nenhum vídeo ainda. Traga clipes do Play ou um vídeo do PC.")
+                : mt.trechos.length === 1 ? root.t("1 vídeo.") : root.t("%1 vídeos.").arg(mt.trechos.length)
         }
-        RowLayout {
+        Flow {
             Layout.fillWidth: true
             spacing: 12
-            InCampo {
+            InBotao {
+                icone: "video"
+                enabled: !mt.rodando
+                text: mt.escolhendoClipes ? root.t("Fechar a lista de clipes") : root.t("Trazer clipes do Play")
+                onClicked: { mt.escolhendoClipes = !mt.escolhendoClipes; if (mt.escolhendoClipes) mt.biblioteca = Clips.library(); }
+            }
+            InBotao { icone: "mais"; text: root.t("Adicionar vídeo do PC"); enabled: !mt.rodando; onClicked: escolherVideo.open() }
+        }
+        // todos os clipes salvos no Play aparecem aqui pra escolher
+        ColumnLayout {
+            visible: mt.escolhendoClipes
+            Layout.fillWidth: true
+            spacing: 8
+            Repeater {
+                model: mt.escolhendoClipes ? mt.biblioteca.slice(0, 6) : []
+                delegate: ColumnLayout {
+                    id: ses
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: 6
+                    visible: (ses.modelData.clipes || []).length > 0
+                    InTexto { tipo: "rotulo"; text: ses.modelData.nome }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Repeater {
+                            model: (ses.modelData.clipes || []).slice(0, 24)
+                            delegate: InBotao {
+                                id: bc
+                                required property var modelData
+                                readonly property bool dentro: { mt.trechos; return mt.trechos.some(t => mt.chave(t.clipe) === mt.chave(bc.modelData.caminho)); }
+                                compacto: true
+                                tipo: dentro ? "forte" : "normal"
+                                text: Qt.formatDateTime(bc.modelData.criado, "HH:mm") + " · " + mt.tempoCurto(bc.modelData.segundos) + (bc.modelData.origem === "auto" ? " · " + root.t("automático") : "")
+                                Accessible.name: (dentro ? root.t("Tirar o clipe das %1") : root.t("Trazer o clipe das %1")).arg(Qt.formatDateTime(bc.modelData.criado, "HH:mm"))
+                                onClicked: {
+                                    if (dentro) mt.trechos = mt.trechos.filter(t => mt.chave(t.clipe) !== mt.chave(bc.modelData.caminho));
+                                    else mt.adicionar(bc.modelData);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            InTexto { text: root.t("Descreva o que você quer"); font.weight: Font.DemiBold }
+            B.TextArea {
                 id: campoPedido
                 Layout.fillWidth: true
-                Layout.maximumWidth: 560
-                rotulo: root.t("O que você quer nesse vídeo (opcional)")
-                placeholderText: root.t("ex.: só as fugas, uns 40 segundos")
-                maximumLength: 500
+                Layout.maximumWidth: 760
+                Layout.preferredHeight: 72
+                wrapMode: TextEdit.Wrap
+                leftPadding: 14; rightPadding: 14; topPadding: 12; bottomPadding: 12
+                font.family: root.tema.sans; font.pixelSize: 16
+                color: root.tema.texto
+                placeholderText: root.t("Ex.: as fugas da noite, uns 40 segundos, começando pela mais tensa")
+                placeholderTextColor: root.tema.texto2
+                selectionColor: root.tema.destaque
+                selectedTextColor: root.tema.sobreDestaque
+                Accessible.name: root.t("Descreva o que você quer")
                 text: mt.pedido
-                onMudou: mt.pedido = text
+                onTextChanged: { if (length > 2000) remove(2000, length); mt.pedido = text; }
+                background: Rectangle { color: root.tema.fundo; border.width: campoPedido.activeFocus ? 2 : 1; border.color: campoPedido.activeFocus ? root.tema.texto : root.tema.borda }
             }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            InTexto { text: root.t("Roteiro (opcional)"); font.weight: Font.DemiBold }
+            B.TextArea {
+                id: campoRoteiro
+                Layout.fillWidth: true
+                Layout.maximumWidth: 760
+                Layout.preferredHeight: 120
+                wrapMode: TextEdit.Wrap
+                leftPadding: 14; rightPadding: 14; topPadding: 12; bottomPadding: 12
+                font.family: root.tema.sans; font.pixelSize: 16
+                color: root.tema.texto
+                placeholderText: root.t("Cole aqui o roteiro, se tiver.")
+                placeholderTextColor: root.tema.texto2
+                selectionColor: root.tema.destaque
+                selectedTextColor: root.tema.sobreDestaque
+                Accessible.name: root.t("Roteiro")
+                text: mt.roteiro
+                onTextChanged: { if (length > 20000) remove(20000, length); mt.roteiro = text; }
+                background: Rectangle { color: root.tema.fundo; border.width: campoRoteiro.activeFocus ? 2 : 1; border.color: campoRoteiro.activeFocus ? root.tema.texto : root.tema.borda }
+            }
+            InTexto { Layout.fillWidth: true; tipo: "pequeno"; text: root.t("Quanto mais detalhado o roteiro, mais precisa fica a edição: o Claude segue a ordem dele e procura cada parte na fala.") }
         }
         Flow {
             Layout.fillWidth: true
@@ -138,14 +264,21 @@ ColumnLayout {
             InOpcao { texto: root.t("Horizontal (YouTube)"); marcada: mt.formato === "horizontal"; onClicked: mt.formato = "horizontal" }
             InOpcao { texto: root.t("Vertical (Reels, TikTok, Shorts)"); marcada: mt.formato === "vertical"; onClicked: mt.formato = "vertical" }
         }
-        RowLayout {
+        Flow {
+            Layout.fillWidth: true
             spacing: 12
             InBotao {
-                tipo: mt.quem === "" ? "forte" : "normal"
+                tipo: "forte"
                 icone: "busca"
                 enabled: !mt.rodando && !mt.ocupadaPorOutra && mt.trechos.length > 0
-                text: Edicao.claudeConectado ? root.t("Escolher com o Claude") : root.t("Escolher os trechos")
-                onClicked: mt.sugerir()
+                text: root.t("Pesquisar e mostrar as opções")
+                onClicked: mt.sugerir(false)
+            }
+            InBotao {
+                icone: "video"
+                enabled: !mt.rodando && !mt.ocupadaPorOutra && mt.trechos.length > 0
+                text: root.t("Gerar automático")
+                onClicked: mt.gerarAutomatico()
             }
             InBotao {
                 visible: !Edicao.claudeConectado
@@ -157,17 +290,16 @@ ColumnLayout {
         }
         InTexto {
             Layout.fillWidth: true
-            visible: mt.ocupadaPorOutra
             tipo: "pequeno"
-            color: root.tema.alerta
-            text: root.t("Tem um clipe na edição agora. A montagem começa quando ele terminar.")
+            text: root.t("Gerar automático é mais prático: escolhe e já monta, sem passar pela sua aprovação. Perde um pouco de precisão.")
+                  + " " + (Edicao.claudeConectado ? root.t("A escolha usa o Claude da sua conta.") : root.t("Sem o Claude conectado, o Play escolhe pelo volume e pela imagem, e o roteiro fica de fora."))
         }
         InTexto {
             Layout.fillWidth: true
-            visible: mt.quem !== "" && !mt.rodando
+            visible: mt.ocupadaPorOutra
             tipo: "pequeno"
-            text: (mt.quem === "claude" ? root.t("Trechos escolhidos pelo Claude da sua conta.") : root.t("Trechos escolhidos pelo Play."))
-                  + (mt.explicacao !== "" ? " " + mt.explicacao : "")
+            color: root.tema.alerta
+            text: root.t("Tem um clipe na edição agora. O Edita Como Eu começa quando ele terminar.")
         }
         InTexto {
             Layout.fillWidth: true
@@ -186,7 +318,8 @@ ColumnLayout {
             tipo: "titulo"
             text: Edicao.estado === "erro" ? root.t("Não deu certo")
                 : Edicao.estado === "fila" ? root.t("Esperando o jogo fechar")
-                : Edicao.modo === "montar" ? root.t("Montando o vídeo") : root.t("Escolhendo os trechos")
+                : Edicao.modo === "montar" ? root.t("Gerando a edição")
+                : mt.automatico ? root.t("Escolhendo e já montando") : root.t("Pesquisando as opções")
         }
         InTexto {
             Layout.fillWidth: true
@@ -226,7 +359,7 @@ ColumnLayout {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 4
-                InTexto { tipo: "titulo"; text: root.t("Vídeo pronto") }
+                InTexto { tipo: "titulo"; text: root.t("Edição pronta") }
                 InTexto {
                     Layout.fillWidth: true
                     tipo: "apoio"
@@ -245,7 +378,37 @@ ColumnLayout {
     }
 
     // ------------------------------------------------------------ trechos
-    InTexto { tipo: "rotulo"; text: root.t("O que entra, na ordem"); Layout.topMargin: 8 }
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: 8
+        spacing: 12
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 2
+            InTexto { tipo: "titulo"; text: root.t("2. Opções pra aprovar, na ordem do vídeo") }
+            InTexto {
+                Layout.fillWidth: true
+                tipo: "pequeno"
+                text: mt.quem === "claude" ? root.t("Trechos escolhidos pelo Claude da sua conta.") + (mt.explicacao !== "" ? " " + mt.explicacao : "")
+                    : mt.quem === "local" ? root.t("Trechos escolhidos pelo Play.")
+                    : root.t("Por enquanto cada vídeo entra inteiro. Pesquise as opções pra receber os trechos.")
+            }
+        }
+        InBotao {
+            visible: mt.nNotas > 0
+            tipo: "forte"
+            enabled: !mt.rodando && !mt.ocupadaPorOutra && Edicao.claudeConectado
+            text: mt.nNotas === 1 ? root.t("Refazer com 1 mudança") : root.t("Refazer com %1 mudanças").arg(mt.nNotas)
+            onClicked: mt.sugerir(true)
+        }
+    }
+    InTexto {
+        Layout.fillWidth: true
+        visible: mt.nNotas > 0 && !Edicao.claudeConectado
+        tipo: "pequeno"
+        color: root.tema.alerta
+        text: root.t("Pedido de mudança escrito precisa do Claude da sua conta. Sem ele, ajuste o começo e o fim na mão.")
+    }
 
     Repeater {
         model: mt.trechos
@@ -294,7 +457,9 @@ ColumnLayout {
                             tipo: "pequeno"; wrapMode: Text.NoWrap
                             text: "· " + root.t("automático")
                         }
-                        InTexto { tipo: "pequeno"; font.family: root.tema.mono; wrapMode: Text.NoWrap; text: "· " + root.t("clipe de %1").arg(mt.tempoCurto(linha.modelData.duracao)) }
+                        InTexto { tipo: "pequeno"; font.family: root.tema.mono; wrapMode: Text.NoWrap
+                                  text: linha.modelData.origem === "pc" ? "· " + root.t("vídeo do PC") + (linha.modelData.duracao > 0 ? " · " + mt.tempoCurto(linha.modelData.duracao) : "")
+                                      : "· " + root.t("clipe de %1").arg(mt.tempoCurto(linha.modelData.duracao)) }
                     }
                     InTexto {
                         Layout.fillWidth: true
@@ -302,13 +467,31 @@ ColumnLayout {
                         tipo: "apoio"
                         text: linha.modelData.motivo
                     }
-                    InOpcao {
-                        caixa: true
-                        texto: linha.modelData.entra ? root.t("Entra no vídeo") : root.t("Fora do vídeo")
-                        marcada: linha.modelData.entra
-                        onClicked: mt.mudar(linha.index, "entra", !linha.modelData.entra)
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        InOpcao { texto: root.t("Aprovar"); marcada: linha.modelData.entra; onClicked: mt.mudar(linha.index, "entra", true) }
+                        InOpcao { texto: root.t("Negar"); marcada: !linha.modelData.entra; onClicked: mt.mudar(linha.index, "entra", false) }
+                        InBotao {
+                            compacto: true
+                            tipo: "quieto"
+                            enabled: !mt.rodando
+                            text: linha.modelData.alterando ? root.t("Fechar") : (linha.modelData.nota || "") !== "" ? root.t("Mudança pedida") : root.t("Pedir alteração")
+                            onClicked: mt.mudar(linha.index, "alterando", !linha.modelData.alterando)
+                        }
+                    }
+                    InCampo {
+                        visible: linha.modelData.alterando
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: 520
+                        rotulo: root.t("O que mudar neste trecho")
+                        placeholderText: root.t("Ex.: começa 3 segundos antes, pega a risada no fim")
+                        maximumLength: 400
+                        text: linha.modelData.nota || ""
+                        onMudou: if (text !== (linha.modelData.nota || "")) mt.mudar(linha.index, "nota", text)
                     }
                 }
+
 
                 // começo e fim do trecho
                 GridLayout {
@@ -324,7 +507,7 @@ ColumnLayout {
                     InBotao { compacto: true; text: "+"; Accessible.name: root.t("Começar meio segundo depois"); onClicked: mt.mudar(linha.index, "inicio", Math.round((linha.modelData.inicio + 0.5) * 10) / 10) }
                     InTexto { text: root.t("Termina"); tipo: "pequeno"; Layout.preferredWidth: 64 }
                     InBotao { compacto: true; text: "−"; Accessible.name: root.t("Terminar meio segundo antes"); onClicked: mt.mudar(linha.index, "fim", Math.round((linha.modelData.fim - 0.5) * 10) / 10) }
-                    InTexto { text: mt.tempo(linha.modelData.fim); font.family: root.tema.mono; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 72; wrapMode: Text.NoWrap }
+                    InTexto { text: linha.modelData.fim < 36000 ? mt.tempo(linha.modelData.fim) : root.t("fim"); font.family: root.tema.mono; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 72; wrapMode: Text.NoWrap }
                     InBotao { compacto: true; text: "+"; Accessible.name: root.t("Terminar meio segundo depois"); onClicked: mt.mudar(linha.index, "fim", Math.round((linha.modelData.fim + 0.5) * 10) / 10) }
                 }
 
@@ -335,14 +518,39 @@ ColumnLayout {
                     InBotao { tipo: "quieto"; icone: "jogar"; dica: root.t("Assistir o clipe"); Accessible.name: root.t("Assistir o clipe"); onClicked: Edicao.abrirVideo(linha.modelData.clipe) }
                     InBotao { tipo: "quieto"; text: "↑"; enabled: linha.index > 0 && !mt.rodando; dica: root.t("Subir"); Accessible.name: root.t("Subir na ordem"); onClicked: mt.mover(linha.index, -1) }
                     InBotao { tipo: "quieto"; text: "↓"; enabled: linha.index < mt.trechos.length - 1 && !mt.rodando; dica: root.t("Descer"); Accessible.name: root.t("Descer na ordem"); onClicked: mt.mover(linha.index, 1) }
+                    InBotao { tipo: "quieto"; text: "×"; enabled: !mt.rodando; dica: root.t("Tirar da lista"); Accessible.name: root.t("Tirar da lista"); onClicked: mt.trechos = mt.trechos.filter((t, k) => k !== linha.index) }
                 }
             }
         }
     }
 
-    // ------------------------------------------------------------ exportar
+    // ------------------------------------------------------------ o que ainda não existe, dito com honestidade
     InCartao {
         Layout.topMargin: 8
+        RowLayout {
+            spacing: 10
+            InTexto { tipo: "titulo"; text: root.t("Música, efeitos sonoros e imagens") }
+            Rectangle {
+                implicitWidth: seloBreve.implicitWidth + 14
+                implicitHeight: 22
+                color: root.tema.destaqueFraco
+                border.width: 1
+                border.color: root.tema.destaque
+                Text { id: seloBreve; anchors.centerIn: parent; text: root.t("Em breve"); color: root.tema.texto; font.family: root.tema.sans; font.pixelSize: 13; font.weight: Font.DemiBold }
+            }
+        }
+        InTexto {
+            Layout.fillWidth: true
+            tipo: "apoio"
+            text: root.t("A pesquisa vai trazer música, efeito sonoro e imagem pra você aprovar, negar e pôr na ordem, um por um. Por enquanto a edição sai com o som do próprio vídeo.")
+        }
+    }
+
+    // ------------------------------------------------------------ 3. gerar
+    InCartao {
+        Layout.topMargin: 8
+        InTexto { tipo: "titulo"; text: root.t("3. Gerar a edição"); Layout.bottomMargin: -8 }
+
         RowLayout {
             Layout.fillWidth: true
             spacing: 12
@@ -351,7 +559,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.maximumWidth: 420
                 rotulo: root.t("Nome do vídeo")
-                placeholderText: root.t("Montagem")
+                placeholderText: "Edita Como Eu"
                 maximumLength: 60
             }
             Item { Layout.fillWidth: true }
@@ -361,14 +569,14 @@ ColumnLayout {
                 tipo: "forte"
                 icone: "video"
                 enabled: mt.entram.length > 0 && !mt.rodando && !mt.ocupadaPorOutra
-                text: root.t("Exportar vídeo") + " · " + mt.tempoCurto(mt.total)
-                onClicked: Edicao.montar(mt.entram, mt.formato, nome.text)
+                text: root.t("Gerar a edição") + (mt.temDoPc ? "" : " · " + mt.tempoCurto(mt.total))
+                onClicked: mt.gerar()
             }
         }
         InTexto {
             Layout.fillWidth: true
             tipo: "pequeno"
-            text: root.t("Sai em %1, no volume das redes, na pasta Editados. Nada sai do seu PC.").arg(mt.formato === "vertical" ? "1080x1920" : "1920x1080")
+            text: root.t("Sai em %1, no volume das redes, na pasta Editados. O vídeo não sai do seu PC.").arg(mt.formato === "vertical" ? "1080x1920" : "1920x1080")
         }
     }
 }
