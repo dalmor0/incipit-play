@@ -147,6 +147,8 @@ Rectangle {
     }
     Component.onCompleted: lerUltimos()
     Connections { target: Clips; function onLibraryChanged() { hub.lerUltimos(); } }
+    // pedidos pro Edita Como Eu guardados enquanto ele não estava no PC: vão sozinhos quando ele aparecer
+    Timer { interval: 15000; repeat: true; running: true; triggeredOnStart: true; onTriggered: { if (Clips.edita().pendentes > 0) Clips.entregarPendentes(); } }
 
     Rectangle {
         id: recentes

@@ -45,7 +45,7 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 10
         InIcone { nome: "video"; tamanho: 18; cor: ed.tema.destaque; Layout.alignment: Qt.AlignVCenter }
-        InTexto { text: root.t("Edição automática"); font.weight: Font.DemiBold; wrapMode: Text.NoWrap; lineHeight: 1.0; Layout.alignment: Qt.AlignVCenter }
+        InTexto { text: root.t("Edição de um clipe"); font.weight: Font.DemiBold; wrapMode: Text.NoWrap; lineHeight: 1.0; Layout.alignment: Qt.AlignVCenter }
         // primeira versão: a escolha do trecho e a legenda ainda erram em parte dos clipes
         Rectangle {
             Layout.alignment: Qt.AlignVCenter
@@ -420,7 +420,8 @@ ColumnLayout {
                             Layout.preferredHeight: width * 16 / 9
                             Layout.margins: 1
                             color: "black"
-                            Image { anchors.fill: parent; source: ce.modelData.miniatura || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize.width: 360; cache: false }
+                            // o horizontal do Edita Como Eu aparece inteiro, com faixa preta, em vez de cortado no formato do vertical
+                            Image { anchors.fill: parent; source: ce.modelData.miniatura || ""; fillMode: ce.modelData.formato === "horizontal" ? Image.PreserveAspectFit : Image.PreserveAspectCrop; asynchronous: true; sourceSize.width: 360; cache: false }
                             // duração no selo da miniatura, igual aos cartões de clipe
                             Rectangle {
                                 anchors { right: parent.right; bottom: parent.bottom; margins: 8 }

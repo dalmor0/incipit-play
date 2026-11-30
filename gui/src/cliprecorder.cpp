@@ -19,8 +19,17 @@
 #include <QVideoSink>
 #include <QVideoFrame>
 #include <QWebSocket>
+#include <QAudioSource>
+#include <QAudioFormat>
+#include <QMediaDevices>
+#include <QAudioDevice>
+#include <algorithm>
+#include <cmath>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QRegularExpression>
+#include <QDesktopServices>
+#include <QProcess>
+#include <QSaveFile>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -59,6 +68,11 @@ ClipRecorder::ClipRecorder(QObject *parent) : QObject(parent)
 		s.remove(QStringLiteral("clipes/obsSenha"));
 	}
 	QCoreApplication::instance()->installNativeEventFilter(this);
+	// "Mandar todo clipe novo pro Edita Como Eu" (Clipes): a chave mora em clipes/editaAuto, desligada por padrão
+	connect(this, &ClipRecorder::clipSaved, this, [this](const QString &path, const QString &, double) {
+		if(QSettings().value(QStringLiteral("clipes/editaAuto"), false).toBool())
+			mandarProEdita(path, QString(), true);
+	});
 }
 
 // ---------------------------------------------------------------- análise dos pacotes
@@ -164,6 +178,204 @@ static int OpusSamples(const uint8_t *b, size_t n)
 	return frames * us * 48 / 1000;
 }
 
+// ---------------------------------------------------------------- clipe automático
+
+// tempos do gatilho (os mesmos de ferramentas/clipe_auto.py)
+static const double AUTO_AQUECIMENTO_S = 20.0;   // começo da transmissão: a base ainda não sabe o normal do jogo
+static const double AUTO_INTERVALO_S = 45.0;     // um clipe automático no máximo a cada 45 s
+static const double AUTO_SEGUE_S = 8.0;          // segue o pico até 8 s
+static const double AUTO_DEPOIS_S = 6.0;         // o clipe termina 6 s depois do pico (a reação entra)
+static const int AUTO_TETO_HORA = 10;           // no máximo 10 clipes automáticos por hora corrida
+// Bancada de 30/11 (2,7 h de live, ferramentas/clipe_auto.py): com base no percentil 50 e média de 1 s o detector
+// disparava 61 a 70 vezes por hora. Percentil 85, média de 2 s, limiar 12 e piso de -50 dBFS deixam 6 a 9 por hora.
+
+void DetectorMomento::zerar()
+{
+	hist.clear();
+	pot.clear();
+	exc = 0;
+}
+
+void DetectorMomento::quadro(double db)
+{
+	hist.push_back(db);
+	const size_t max_hist = size_t(p.base_s * 10);
+	while(hist.size() > max_hist)
+		hist.pop_front();
+	pot.push_back(std::pow(10.0, db / 10.0));
+	const size_t max_pot = std::max<size_t>(1, size_t(p.curto_s * 10 + 0.5));
+	while(pot.size() > max_pot)
+		pot.pop_front();
+	if(hist.size() < 100)
+	{
+		exc = 0;
+		return;
+	}
+	std::vector<double> v(hist.begin(), hist.end());
+	const size_t k = std::min(v.size() - 1, size_t(p.percentil * double(v.size() - 1) + 0.5));
+	std::nth_element(v.begin(), v.begin() + long(k), v.end());
+	const double base = std::max(v[k], p.piso_base_db);   // silêncio digital não vira base de -100 dB
+	double soma = 0;
+	for(double x : pot)
+		soma += x;
+	const double curto = 10.0 * std::log10(soma / double(pot.size()) + 1e-10);
+	exc = std::max(0.0, curto - base);
+}
+
+void ClipRecorder::setAuto(bool enabled, int seconds, int sensibilidade, bool usarMic)
+{
+	const bool micAntes = auto_enabled && auto_mic;
+	{
+		QMutexLocker l(&mutex);
+		auto_enabled = enabled;
+		auto_seconds = qBound(15, seconds, 120);
+		auto_mic = usarMic;
+		auto_limiar = sensibilidade <= 0 ? 14.0 : sensibilidade >= 2 ? 9.0 : 12.0;
+		det_jogo.p.limiar_db = det_mic.p.limiar_db = auto_limiar;
+	}
+	const bool micAgora = enabled && usarMic;
+	if(is_streaming && micAgora != micAntes)
+	{
+		if(micAgora) startMic(); else stopMic();
+	}
+	emit autoChanged();
+}
+
+// PCM do jogo, já decodificado (thread do áudio da sessão)
+void ClipRecorder::analyzeAudio(const int16_t *pcm, size_t frames)
+{
+	if(!auto_enabled || !pcm)
+		return;
+	const int ch = qMax(1, audio_channels);
+	const size_t alvo = size_t(qMax(8000, audio_rate) / 10);
+	for(size_t i = 0; i < frames; i++)
+	{
+		double m = 0;
+		for(int c = 0; c < ch; c++)
+			m += pcm[i * size_t(ch) + size_t(c)];
+		m /= double(ch) * 32768.0;
+		acc_pot += m * m;
+		if(++acc_n >= alvo)
+		{
+			autoFrame(10.0 * std::log10(acc_pot / double(acc_n) + 1e-10));
+			acc_pot = 0;
+			acc_n = 0;
+		}
+	}
+}
+
+void ClipRecorder::autoFrame(double db_jogo)
+{
+	t_audio += 0.1;
+	det_jogo.quadro(db_jogo);
+	const double score = std::max(det_jogo.excesso(), mic_exc.load());
+	const double limiar = auto_limiar;
+	if(seguindo)
+	{
+		if(score > pico_score)
+		{
+			pico_score = score;
+			pico_t = t_audio;
+		}
+		if(score < limiar - 3.0 || t_audio - inicio_t >= AUTO_SEGUE_S)
+		{
+			seguindo = false;
+			ultimo_t = t_audio;
+			const int espera = int(std::max(0.0, pico_t + AUTO_DEPOIS_S - t_audio) * 1000);
+			const double sc = pico_score;
+			QMetaObject::invokeMethod(this, [this, espera, sc]() {
+				QTimer::singleShot(espera, this, [this, sc]() {
+					if(!is_streaming || !auto_enabled)
+						return;
+					const QString out = saveRange(auto_seconds, QStringLiteral("auto"), sc);
+					if(!out.isEmpty())
+					{
+						auto_count++;
+						emit autoChanged();
+					}
+				});
+			}, Qt::QueuedConnection);
+		}
+		return;
+	}
+	while(!auto_disparos.empty() && t_audio - auto_disparos.front() >= 3600.0)
+		auto_disparos.pop_front();
+	if(t_audio >= AUTO_AQUECIMENTO_S && t_audio - ultimo_t >= AUTO_INTERVALO_S && det_jogo.pronto() && score >= limiar
+		&& int(auto_disparos.size()) < AUTO_TETO_HORA)
+	{
+		auto_disparos.push_back(t_audio);
+		seguindo = true;
+		inicio_t = pico_t = t_audio;
+		pico_score = score;
+	}
+}
+
+// microfone do PC: só a medida do volume (nada é gravado nem sai do PC); grito e risada do jogador contam
+void ClipRecorder::startMic()
+{
+	if(mic_source)
+		return;
+	const QAudioDevice dev = QMediaDevices::defaultAudioInput();
+	if(dev.isNull())
+		return;
+	QAudioFormat f;
+	f.setSampleRate(48000);
+	f.setChannelCount(1);
+	f.setSampleFormat(QAudioFormat::Int16);
+	if(!dev.isFormatSupported(f))
+		f = dev.preferredFormat();
+	if(f.sampleFormat() != QAudioFormat::Int16 && f.sampleFormat() != QAudioFormat::Float)
+		return;
+	det_mic.zerar();
+	mic_exc = 0;
+	mic_acc = 0;
+	mic_n = 0;
+	mic_source = new QAudioSource(dev, f, this);
+	mic_io = mic_source->start();
+	if(!mic_io)
+	{
+		mic_source->deleteLater();
+		mic_source = nullptr;
+		return;
+	}
+	const int ch = qMax(1, f.channelCount());
+	const bool flt = f.sampleFormat() == QAudioFormat::Float;
+	const size_t alvo = size_t(qMax(8000, f.sampleRate()) / 10);
+	connect(mic_io, &QIODevice::readyRead, this, [this, ch, flt, alvo]() {
+		if(!mic_io)
+			return;
+		const QByteArray b = mic_io->readAll();
+		const size_t passo = size_t(ch) * (flt ? sizeof(float) : sizeof(int16_t));
+		const size_t n = size_t(b.size()) / passo;
+		for(size_t i = 0; i < n; i++)
+		{
+			double x = flt ? double(reinterpret_cast<const float *>(b.constData())[i * size_t(ch)])
+				: double(reinterpret_cast<const int16_t *>(b.constData())[i * size_t(ch)]) / 32768.0;
+			mic_acc += x * x;
+			if(++mic_n >= alvo)
+			{
+				det_mic.quadro(10.0 * std::log10(mic_acc / double(mic_n) + 1e-10));
+				mic_exc = det_mic.pronto() ? det_mic.excesso() : 0.0;
+				mic_acc = 0;
+				mic_n = 0;
+			}
+		}
+	});
+	emit autoChanged();
+}
+
+void ClipRecorder::stopMic()
+{
+	if(!mic_source)
+		return;
+	mic_source->stop();
+	mic_source->deleteLater();
+	mic_source = nullptr;
+	mic_io = nullptr;
+	mic_exc = 0;
+	emit autoChanged();
+}
+
 // ---------------------------------------------------------------- vindo da sessão
 
 void ClipRecorder::beginStream(bool is_hevc, const QString &t, int width, int height)
@@ -181,7 +393,19 @@ void ClipRecorder::beginStream(bool is_hevc, const QString &t, int width, int he
 		session_dir.clear();
 		last_key_request_us = -1;
 		is_streaming = true;
+		det_jogo.zerar();
+		acc_pot = 0;
+		acc_n = 0;
+		t_audio = 0;
+		seguindo = false;
+		ultimo_t = -1e9;
 	}
+	QMetaObject::invokeMethod(this, [this]() {
+		auto_count = 0;
+		if(auto_enabled && auto_mic)
+			startMic();
+		emit autoChanged();
+	}, Qt::QueuedConnection);
 	emit streamingChanged();
 }
 
@@ -193,6 +417,7 @@ void ClipRecorder::endStream()
 		buffer_bytes = 0;
 		is_streaming = false;
 	}
+	QMetaObject::invokeMethod(this, [this]() { stopMic(); }, Qt::QueuedConnection);
 	emit streamingChanged();
 	emit bufferChanged();
 }
@@ -201,7 +426,7 @@ void ClipRecorder::trimLocked()
 {
 	if(ring.empty())
 		return;
-	const qint64 keep_us = qint64(clip_seconds + 12) * 1000000;
+	const qint64 keep_us = qint64(qMax(clip_seconds, auto_enabled ? auto_seconds : 0) + 12) * 1000000;
 	const qint64 newest = ring.back().t_us;
 	// teto de 900 MB, só por segurança (90 s de 1080p60 dão uns 170 MB)
 	while(!ring.empty() && (newest - ring.front().t_us > keep_us || buffer_bytes > 900ll * 1024 * 1024))
@@ -381,7 +606,7 @@ void ClipRecorder::onHotkey()
 {
 	emit clipRequested();
 	if(is_streaming)
-		saveNow();
+		saveRange(clip_seconds, QStringLiteral("atalho"), 0);
 	if(obs_enabled)
 		obsSave();
 }
@@ -507,18 +732,30 @@ static QString EscreverMp4(const QString &out, const Recorte &r, bool hevc, int 
 
 QString ClipRecorder::saveNow()
 {
+	return saveRange(clip_seconds, QStringLiteral("botao"), 0);
+}
+
+QString ClipRecorder::saveNowFrom(const QString &origem)
+{
+	return saveRange(clip_seconds, origem == QLatin1String("atalho") ? origem : QStringLiteral("botao"), 0);
+}
+
+QString ClipRecorder::saveRange(int pedidos, const QString &origem, double score)
+{
 	Recorte r;
 	bool is_hevc;
 	int ch, rate, secs, w, h;
 	QString t;
+	const bool automatico = origem == QLatin1String("auto");
 	{
 		QMutexLocker l(&mutex);
 		if(!is_streaming || ring.empty())
 		{
-			emit clipFailed(QStringLiteral("Não tem jogo rodando agora."));
+			if(!automatico)
+				emit clipFailed(QStringLiteral("Não tem jogo rodando agora."));
 			return QString();
 		}
-		secs = clip_seconds;
+		secs = qBound(5, pedidos, 300);
 		const qint64 corte = ring.back().t_us - qint64(secs) * 1000000;
 		// começa no último quadro-chave antes do corte (ou no primeiro depois, se não houver)
 		size_t inicio = 0;
@@ -538,7 +775,8 @@ QString ClipRecorder::saveNow()
 		}
 		if(!achou)
 		{
-			emit clipFailed(QStringLiteral("Ainda sem quadro-chave do console. Tente de novo em alguns segundos."));
+			if(!automatico)
+				emit clipFailed(QStringLiteral("Ainda sem quadro-chave do console. Tente de novo em alguns segundos."));
 			return QString();
 		}
 		for(size_t i = inicio; i < ring.size(); i++)
@@ -558,19 +796,22 @@ QString ClipRecorder::saveNow()
 	}
 	if(session_dir.isEmpty() || session_title != t)
 		startSession(t);
-	const QString out = NovoNome(session_dir, t);
-	(void)QtConcurrent::run([this, out, r = std::move(r), is_hevc, w, h, ch, rate, t]() {
+	const QString out = NovoNome(session_dir, automatico ? t + QStringLiteral(" auto") : t);
+	(void)QtConcurrent::run([this, out, r = std::move(r), is_hevc, w, h, ch, rate, t, origem, score, automatico]() {
 		double dur = 0;
 		const QString erro = EscreverMp4(out, r, is_hevc, w, h, ch, rate, &dur);
-		QMetaObject::invokeMethod(this, [this, out, erro, t, dur]() {
+		QMetaObject::invokeMethod(this, [this, out, erro, t, dur, origem, score, automatico]() {
 			if(!erro.isEmpty())
 			{
-				emit clipFailed(QStringLiteral("O clipe não salvou: ") + erro + QLatin1Char('.'));
+				if(!automatico)
+					emit clipFailed(QStringLiteral("O clipe não salvou: ") + erro + QLatin1Char('.'));
 				return;
 			}
-			writeSidecar(out, t, dur);
+			writeSidecar(out, t, dur, origem, score);
 			makeThumbnail(out);
 			emit clipSaved(out, t, dur);
+			if(automatico)
+				emit autoClipSaved(out, score);
 			emit libraryChanged();
 		}, Qt::QueuedConnection);
 	});
@@ -669,7 +910,7 @@ QString ClipRecorder::saveTailOfFiles(const QStringList &files, int seconds, con
 				emit clipFailed(QStringLiteral("O clipe não salvou: ") + erro + QLatin1Char('.'));
 				return;
 			}
-			writeSidecar(out, t, dur);
+			writeSidecar(out, t, dur, QStringLiteral("placa"));
 			makeThumbnail(out);
 			emit clipSaved(out, t, dur);
 			emit libraryChanged();
@@ -678,10 +919,14 @@ QString ClipRecorder::saveTailOfFiles(const QStringList &files, int seconds, con
 	return out;
 }
 
-void ClipRecorder::writeSidecar(const QString &mp4, const QString &t, double seconds)
+void ClipRecorder::writeSidecar(const QString &mp4, const QString &t, double seconds, const QString &origem, double score)
 {
 	QJsonObject o;
 	o[QStringLiteral("jogo")] = t;
+	if(!origem.isEmpty())
+		o[QStringLiteral("origem")] = origem;              // auto | atalho | botao | placa
+	if(score > 0)
+		o[QStringLiteral("forca_db")] = qRound(score * 10) / 10.0;
 	o[QStringLiteral("segundos")] = qRound(seconds * 10) / 10.0;
 	o[QStringLiteral("criado")] = QDateTime::currentDateTime().toString(Qt::ISODate);
 	QFile f(mp4.left(mp4.size() - 4) + QStringLiteral(".json"));
@@ -730,6 +975,9 @@ static QVariantMap DadosDoClipe(const QFileInfo &fi)
 		m[QStringLiteral("jogo")] = o.value(QStringLiteral("jogo")).toString();
 		m[QStringLiteral("segundos")] = o.value(QStringLiteral("segundos")).toDouble();
 		m[QStringLiteral("enviado")] = o.value(QStringLiteral("enviado")).toBool();
+		m[QStringLiteral("edita")] = o.value(QStringLiteral("edita")).toString();   // "" | enviado | guardado | erro
+		m[QStringLiteral("origem")] = o.value(QStringLiteral("origem")).toString();
+		m[QStringLiteral("forca")] = o.value(QStringLiteral("forca_db")).toDouble();
 	}
 	const QString jpg = base + QStringLiteral(".jpg");
 	m[QStringLiteral("miniatura")] = QFileInfo::exists(jpg) ? QUrl::fromLocalFile(jpg).toString() + QStringLiteral("?") + QString::number(QFileInfo(jpg).lastModified().toMSecsSinceEpoch()) : QString();
@@ -759,7 +1007,9 @@ QVariantList ClipRecorder::library() const
 		juntar(QFileInfo(session_dir), true);
 	for(const QFileInfo &p : pastas)
 		// "Editados" é a saída da edição automática (IncipitEdicao), não uma transmissão
-		if(QDir(p.absoluteFilePath()) != QDir(session_dir) && p.fileName().compare(QStringLiteral("Editados"), Qt::CaseInsensitive) != 0)
+		// pasta que é link ou junção pra fora da pasta de clipes não entra na biblioteca (ataque de 30/11)
+		if(QDir(p.absoluteFilePath()) != QDir(session_dir) && p.fileName().compare(QStringLiteral("Editados"), Qt::CaseInsensitive) != 0
+			&& !p.isSymLink() && !p.isJunction())
 			juntar(p, false);
 	// clipes soltos na raiz (versão antiga ou copiados à mão)
 	QVariantList soltos;
@@ -784,10 +1034,13 @@ bool ClipRecorder::trash(const QString &path)
 	return ok;
 }
 
+static bool DentroDaPasta(const QString &arquivo, const QString &pasta);
+
 QString ClipRecorder::sendToEditing(const QString &path, const QString &inbox, const QString &pedido)
 {
 	const QFileInfo fi(path);
-	if(!fi.exists() || inbox.isEmpty())
+	// mesma trava do Edita: só clipe que mora na pasta de clipes do Play
+	if(!fi.exists() || inbox.isEmpty() || !DentroDaPasta(path, clips_dir))
 		return QString();
 	QDir().mkpath(inbox);
 	const QString dest = inbox + QLatin1Char('/') + fi.fileName();
@@ -816,6 +1069,229 @@ QString ClipRecorder::sendToEditing(const QString &path, const QString &inbox, c
 	if(js.open(QIODevice::WriteOnly)) js.write(QJsonDocument(marca).toJson());
 	emit libraryChanged();
 	return dest;
+}
+
+// ---------------------------------------------------------------- Edita Como Eu (pasta combinada)
+// Contrato: EDICAO/EDITA-COMO-EU/CONTRATO-PLAY.md. O Edita se registra no HKCU quando o servidor dele sobe; o Play
+// só escreve na pasta "entrada" que ele disse. Por clipe: <nome>.mp4 (link ou cópia), <nome>.json (só os campos do
+// contrato, nada de chave nem caminho) e <nome>.txt. Sem o Edita no PC, o pedido fica na fila do Play
+// (edita/pendentes) e vai sozinho quando ele aparecer.
+
+static QString RegistroEdita()
+{
+	// teste sem mexer no registro de verdade (ex.: "Edita Como Eu (teste)" pra simular o Edita não instalado)
+	const QString teste = qEnvironmentVariable("INCIPIT_EDITA_REGISTRO");
+	return QStringLiteral("HKEY_CURRENT_USER\\Software\\Incipit\\") + (teste.isEmpty() ? QStringLiteral("Edita Como Eu") : teste);
+}
+
+// o caminho de verdade, como o Windows abre: resolve link simbólico E junção (o canonicalFilePath do Qt não resolve
+// junção; no ataque de 30/11 uma junção dentro da pasta de clipes apontando pra fora passava)
+static QString CaminhoReal(const QString &p)
+{
+#ifdef Q_OS_WIN
+	HANDLE h = CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(p).utf16()), 0,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+	if(h == INVALID_HANDLE_VALUE)
+		return QString();
+	wchar_t buf[4096];
+	const DWORD n = GetFinalPathNameByHandleW(h, buf, 4096, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+	CloseHandle(h);
+	if(n == 0 || n >= 4096)
+		return QString();
+	QString r = QString::fromWCharArray(buf, int(n));
+	if(r.startsWith(QStringLiteral("\\\\?\\UNC\\")))
+		r = QStringLiteral("\\\\") + r.mid(8);
+	else if(r.startsWith(QStringLiteral("\\\\?\\")))
+		r = r.mid(4);
+	return QDir::fromNativeSeparators(r);
+#else
+	return QFileInfo(p).canonicalFilePath();
+#endif
+}
+
+static bool DentroDaPasta(const QString &arquivo, const QString &pasta)
+{
+	// link simbólico, junção ou ".." que aponta pra fora sai da raiz e é recusado
+	const QString raiz = CaminhoReal(pasta);
+	const QString alvo = CaminhoReal(arquivo);
+	return !raiz.isEmpty() && !alvo.isEmpty() && alvo.startsWith(raiz + QLatin1Char('/'), Qt::CaseInsensitive);
+}
+
+QVariantMap ClipRecorder::edita() const
+{
+	QSettings reg(RegistroEdita(), QSettings::NativeFormat);
+	const QString entrada = reg.value(QStringLiteral("entrada")).toString();
+	int porta = reg.value(QStringLiteral("porta"), 7790).toInt();
+	if(porta <= 1024 || porta >= 65536)
+		porta = 7790;
+	const bool instalado = !entrada.isEmpty() && QFileInfo(entrada).isDir();
+	QVariantMap m;
+	m[QStringLiteral("instalado")] = instalado;
+	m[QStringLiteral("entrada")] = instalado ? entrada : QString();
+	m[QStringLiteral("porta")] = porta;
+	m[QStringLiteral("url")] = QStringLiteral("http://127.0.0.1:%1/").arg(porta);
+	m[QStringLiteral("pendentes")] = QSettings().value(QStringLiteral("edita/pendentes")).toList().size();
+	return m;
+}
+
+void ClipRecorder::marcarEdita(const QString &path, const QString &estado)
+{
+	const QFileInfo fi(path);
+	QFile js(fi.absolutePath() + QLatin1Char('/') + fi.completeBaseName() + QStringLiteral(".json"));
+	QJsonObject o;
+	if(js.open(QIODevice::ReadOnly)) { o = QJsonDocument::fromJson(js.readAll()).object(); js.close(); }
+	o[QStringLiteral("edita")] = estado;
+	o[QStringLiteral("edita_em")] = QDateTime::currentDateTime().toString(Qt::ISODate);
+	if(js.open(QIODevice::WriteOnly)) { js.write(QJsonDocument(o).toJson()); js.close(); }
+	emit editaMudou(path, estado);
+	emit libraryChanged();
+}
+
+QString ClipRecorder::entregarProEdita(const QString &path, const QString &pedido, bool automatico, const QString &entrada)
+{
+	const QFileInfo fi(path);
+	QDir().mkpath(entrada);
+	const QString nome = fi.fileName();
+	const QString dest = entrada + QLatin1Char('/') + nome;
+	// o .json do pedido leva só os campos do contrato (se o .json do clipe ganhar campo novo um dia, não vaza)
+	QJsonObject lado;
+	QFile js(fi.absolutePath() + QLatin1Char('/') + fi.completeBaseName() + QStringLiteral(".json"));
+	if(js.size() < 65536 && js.open(QIODevice::ReadOnly)) { lado = QJsonDocument::fromJson(js.readAll()).object(); js.close(); }
+	QJsonObject o;
+	for(const char *k : {"jogo", "origem", "forca_db", "segundos", "criado"})
+		if(lado.contains(QLatin1String(k)))
+			o[QLatin1String(k)] = lado.value(QLatin1String(k));
+	o[QStringLiteral("jogo")] = o.value(QStringLiteral("jogo")).toString().left(60);
+	o[QStringLiteral("pedido")] = pedido.left(2000);
+	o[QStringLiteral("clipe")] = nome;
+	o[QStringLiteral("enviado_em")] = QDateTime::currentDateTime().toString(Qt::ISODate);
+	o[QStringLiteral("modo")] = automatico ? QStringLiteral("automatico") : QStringLiteral("escolhido");
+	// o vídeo primeiro e o .json por último: o Edita só lista o pedido quando o vídeo já está inteiro
+	const QString baseNome = fi.completeBaseName();
+	(void)QtConcurrent::run([this, path, dest, entrada, baseNome, o, pedido]() {
+		bool ok = QFileInfo::exists(dest);
+		if(!ok)
+		{
+#ifdef Q_OS_WIN
+			// mesmo disco: link, na hora e sem ocupar espaço de novo; outro disco: cópia
+			ok = CreateHardLinkW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(dest).utf16()),
+				reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(path).utf16()), nullptr);
+#endif
+			if(!ok)
+			{
+				const QString tmp = dest + QStringLiteral(".parcial");
+				QFile::remove(tmp);
+				ok = QFile::copy(path, tmp) && QFile::rename(tmp, dest);
+				if(!ok)
+					QFile::remove(tmp);
+			}
+		}
+		if(ok)
+		{
+			QFile txt(entrada + QLatin1Char('/') + baseNome + QStringLiteral(".txt"));
+			if(txt.open(QIODevice::WriteOnly | QIODevice::Text))
+				txt.write((QStringLiteral("Clipe: ") + QFileInfo(dest).fileName() + QStringLiteral("\nPedido: ") + pedido.left(2000) + QStringLiteral("\n")).toUtf8());
+			QSaveFile out(entrada + QLatin1Char('/') + baseNome + QStringLiteral(".json"));
+			ok = out.open(QIODevice::WriteOnly) && out.write(QJsonDocument(o).toJson()) > 0 && out.commit();
+		}
+		QMetaObject::invokeMethod(this, [this, path, ok]() { marcarEdita(path, ok ? QStringLiteral("enviado") : QStringLiteral("erro")); }, Qt::QueuedConnection);
+	});
+	return QStringLiteral("enviado");
+}
+
+QString ClipRecorder::mandarProEdita(const QString &path, const QString &pedido, bool automatico)
+{
+	const QFileInfo fi(path);
+	// só um .mp4 que mora dentro da pasta de clipes do Play
+	if(!fi.exists() || !fi.isFile() || fi.suffix().compare(QStringLiteral("mp4"), Qt::CaseInsensitive) != 0 || !DentroDaPasta(path, clips_dir))
+		return QStringLiteral("fora");
+	const QString canon = CaminhoReal(path);
+	const QVariantMap e = edita();
+	if(e.value(QStringLiteral("instalado")).toBool())
+		return entregarProEdita(canon, pedido, automatico, e.value(QStringLiteral("entrada")).toString());
+	QSettings s;
+	QVariantList fila = s.value(QStringLiteral("edita/pendentes")).toList();
+	bool ja = false;
+	for(const QVariant &v : fila)
+		if(v.toMap().value(QStringLiteral("caminho")).toString().compare(canon, Qt::CaseInsensitive) == 0)
+			ja = true;
+	if(!ja)
+	{
+		fila.append(QVariantMap{{QStringLiteral("caminho"), canon}, {QStringLiteral("pedido"), pedido.left(2000)},
+			{QStringLiteral("automatico"), automatico}});
+		while(fila.size() > 200)
+			fila.removeFirst();
+		s.setValue(QStringLiteral("edita/pendentes"), fila);
+	}
+	marcarEdita(canon, QStringLiteral("guardado"));
+	return QStringLiteral("guardado");
+}
+
+int ClipRecorder::entregarPendentes()
+{
+	QSettings s;
+	const QVariantList fila = s.value(QStringLiteral("edita/pendentes")).toList();
+	if(fila.isEmpty())
+		return 0;
+	const QVariantMap e = edita();
+	if(!e.value(QStringLiteral("instalado")).toBool())
+		return 0;
+	s.remove(QStringLiteral("edita/pendentes"));
+	int n = 0;
+	for(const QVariant &v : fila)
+	{
+		const QVariantMap m = v.toMap();
+		const QString p = m.value(QStringLiteral("caminho")).toString();
+		// o clipe pode ter ido pra Lixeira ou a pasta de clipes ter mudado: confere de novo
+		if(QFileInfo(p).isFile() && DentroDaPasta(p, clips_dir))
+		{
+			entregarProEdita(CaminhoReal(p), m.value(QStringLiteral("pedido")).toString(),
+				m.value(QStringLiteral("automatico")).toBool(), e.value(QStringLiteral("entrada")).toString());
+			n++;
+		}
+	}
+	return n;
+}
+
+static bool ProcessoVivo(uint pid)
+{
+#ifdef Q_OS_WIN
+	if(!pid)
+		return false;
+	HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+	if(!h)
+		return false;
+	DWORD code = 0;
+	const bool rodando = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+	CloseHandle(h);
+	return rodando;
+#else
+	Q_UNUSED(pid);
+	return false;
+#endif
+}
+
+bool ClipRecorder::abrirEdita()
+{
+	const QVariantMap e = edita();
+	if(!e.value(QStringLiteral("instalado")).toBool())
+		return false;
+	const QUrl url(e.value(QStringLiteral("url")).toString());
+	QSettings reg(RegistroEdita(), QSettings::NativeFormat);
+	// fechado: sobe o servidor dele, escondido. Só roda python(w).exe com um servidor.py (o que o Edita registrou)
+	const QString py = reg.value(QStringLiteral("python")).toString();
+	const QString script = reg.value(QStringLiteral("script")).toString();
+	const QString nomePy = QFileInfo(py).fileName().toLower();
+	if(!ProcessoVivo(reg.value(QStringLiteral("pid")).toUInt())
+		&& (nomePy == QStringLiteral("python.exe") || nomePy == QStringLiteral("pythonw.exe")) && QFileInfo(py).isFile()
+		&& QFileInfo(script).fileName() == QStringLiteral("servidor.py") && QFileInfo(script).isFile())
+	{
+		const QString pyw = QFileInfo(py).absolutePath() + QStringLiteral("/pythonw.exe");
+		QProcess::startDetached(QFileInfo(pyw).isFile() ? pyw : py, {script, QStringLiteral("--sem-navegador")}, QFileInfo(script).absolutePath());
+		QTimer::singleShot(2500, this, [url]() { QDesktopServices::openUrl(url); });
+		return true;
+	}
+	return QDesktopServices::openUrl(url);
 }
 
 // ---------------------------------------------------------------- OBS (obs-websocket 5)

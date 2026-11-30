@@ -24,6 +24,63 @@ static HFONT fonte_titulo = NULL, fonte_apoio = NULL;
 static int passo = 0;
 static const wchar_t *texto_abrindo = L"Abrindo...";
 
+/* pré-leitura (30/11, O-QUE-PESA.md do ecossistema): na fria o app espera o Windows ler uns 300 MB de DLL aos pedaços,
+ * página por página (o avcodec sozinho tem 114 MB). Duas linhas leem as DLLs da pasta em sequência, das maiores pras
+ * menores, enquanto o app sobe: quando ele pede a página, ela já está na memória. Com tudo já na memória, custa uns
+ * milissegundos; não segura nada (o app sobe junto) e a leitura vai pro cache do Windows, não pra memória do app. */
+#define MAX_DLL 512
+static wchar_t dlls[MAX_DLL][MAX_PATH];
+static LONGLONG tamanhos[MAX_DLL];
+static int n_dlls = 0;
+
+static DWORD WINAPI ler_dlls(LPVOID par)
+{
+	static char buf[2][1 << 20];
+	const int inicio = (int)(INT_PTR)par;
+	for(int i = inicio; i < n_dlls; i += 2)
+	{
+		HANDLE f = CreateFileW(dlls[i], GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+		if(f == INVALID_HANDLE_VALUE)
+			continue;
+		DWORD lidos;
+		while(ReadFile(f, buf[inicio], sizeof(buf[inicio]), &lidos, NULL) && lidos > 0)
+			;
+		CloseHandle(f);
+	}
+	return 0;
+}
+
+static void pre_ler(const wchar_t *pasta)
+{
+	wchar_t busca[MAX_PATH];
+	swprintf(busca, MAX_PATH, L"%ls\\*.dll", pasta);
+	WIN32_FIND_DATAW d;
+	HANDLE h = FindFirstFileW(busca, &d);
+	if(h == INVALID_HANDLE_VALUE)
+		return;
+	do
+	{
+		if(n_dlls >= MAX_DLL || (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+			continue;
+		swprintf(dlls[n_dlls], MAX_PATH, L"%ls\\%ls", pasta, d.cFileName);
+		tamanhos[n_dlls++] = ((LONGLONG)d.nFileSizeHigh << 32) | d.nFileSizeLow;
+	} while(FindNextFileW(h, &d));
+	FindClose(h);
+	/* as maiores primeiro (poucas centenas: inserção basta) */
+	for(int i = 1; i < n_dlls; i++)
+		for(int j = i; j > 0 && tamanhos[j] > tamanhos[j - 1]; j--)
+		{
+			LONGLONG t = tamanhos[j]; tamanhos[j] = tamanhos[j - 1]; tamanhos[j - 1] = t;
+			wchar_t tmp[MAX_PATH]; wcscpy(tmp, dlls[j]); wcscpy(dlls[j], dlls[j - 1]); wcscpy(dlls[j - 1], tmp);
+		}
+	for(int k = 0; k < 2; k++)
+	{
+		HANDLE t = CreateThread(NULL, 0, ler_dlls, (LPVOID)(INT_PTR)k, 0, NULL);
+		if(t)
+			CloseHandle(t);
+	}
+}
+
 /* idioma escolhido no app (Configurações > Personalizar > Idioma, grupo "idioma" do QSettings); sem escolha, português */
 static int em_ingles(void)
 {
@@ -224,6 +281,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR linha, int mostrar)
 		return 0;
 	}
 
+	pre_ler(pasta);
 	carregar_fontes(pasta);
 	WNDCLASSW wc = { 0 };
 	wc.lpfnWndProc = proc;

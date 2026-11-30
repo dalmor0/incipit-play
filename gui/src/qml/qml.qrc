@@ -38,6 +38,7 @@
     <file>InCampo.qml</file>
     <file>InEscolha.qml</file>
     <file>InOpcao.qml</file>
+    <file>InChave.qml</file>
     <file>IncipitHub.qml</file>
     <file>IncipitRegist.qml</file>
     <file>IncipitManual.qml</file>
@@ -56,6 +57,7 @@
     <file>ClipesConfig.qml</file>
     <file>PaginaClipes.qml</file>
     <file>ClipesEdicao.qml</file>
+    <file>ClipesMontagem.qml</file>
     <file>EdicaoPedido.qml</file>
     <file>EdicaoCamera.qml</file>
   </qresource>
