@@ -393,6 +393,7 @@ ColumnLayout {
 
     // ------------------------------------------------------------ trechos
     InCartao {
+        color: "transparent"
         Layout.topMargin: 8
         RowLayout {
             Layout.fillWidth: true
@@ -429,7 +430,7 @@ ColumnLayout {
                 tipo: "pequeno"
                 text: root.t("Pedido de mudança escrito precisa do Claude da sua conta. Sem ele, ajuste o começo e o fim na mão.")
             }
-            InBotao { icone: "chave"; text: root.t("Conectar o Claude"); onClicked: root.irParaConfig("contas") }
+            InBotao { tipo: "quieto"; icone: "chave"; text: root.t("Conectar o Claude"); onClicked: root.irParaConfig("contas") }
         }
     }
     Repeater {
@@ -549,7 +550,7 @@ ColumnLayout {
     // ------------------------------------------------------------ 3. gerar
     InCartao {
         Layout.topMargin: 8
-        InTexto { tipo: "titulo"; text: root.t("3. Gerar a edição"); Layout.bottomMargin: -8 }
+        InTexto { tipo: "titulo"; text: root.t("3. Gerar a edição") }
 
         RowLayout {
             Layout.fillWidth: true

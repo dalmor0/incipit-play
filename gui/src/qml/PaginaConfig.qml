@@ -217,10 +217,29 @@ InPagina {
                 visible: cartaoClaude.mostrarCampo
                 Layout.fillWidth: true
                 spacing: 12
-                InTexto {
-                    Layout.fillWidth: true
-                    tipo: "apoio"
-                    text: root.t("1. Entre em platform.claude.com com a sua conta da Anthropic e crie uma chave em API Keys. 2. Cole aqui. A chave fica guardada no cofre do Windows deste PC e só vai pra Anthropic. O que vai junto: a fala transcrita dos clipes e o seu pedido; o vídeo não sai do PC.")
+                Repeater {
+                    model: [
+                        ["1", root.t("Crie a chave"), root.t("Em platform.claude.com, com a sua conta da Anthropic, em API Keys.")],
+                        ["2", root.t("Cole aqui"), root.t("Ela fica no cofre do Windows deste PC e só vai pra Anthropic, junto com a fala transcrita dos clipes e o seu pedido. O vídeo não sai do PC.")]
+                    ]
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 16
+                        Rectangle {
+                            Layout.preferredWidth: 32; Layout.preferredHeight: 32
+                            Layout.alignment: Qt.AlignTop
+                            color: "transparent"; border.width: 1; border.color: root.tema.borda
+                            InTexto { anchors.centerIn: parent; text: modelData[0]; font.weight: Font.DemiBold }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: Number.POSITIVE_INFINITY
+                            spacing: 2
+                            InTexto { Layout.fillWidth: true; text: modelData[1]; font.weight: Font.DemiBold }
+                            InTexto { Layout.fillWidth: true; tipo: "apoio"; text: modelData[2] }
+                        }
+                    }
                 }
                 RowLayout {
                     Layout.fillWidth: true

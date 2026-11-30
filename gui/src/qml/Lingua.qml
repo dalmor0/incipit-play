@@ -629,6 +629,10 @@ QtObject {
         "Mostrar": "Show",
         "Edição de um clipe": "Edit one clip",
         "Claude (Anthropic)": "Claude (Anthropic)",
-        "Todo clipe salvo aparece lá pra escolher. Marque os clipes abaixo e mande, ou abra e escolha lá dentro.": "Every saved clip shows up there to choose. Mark the clips below and send them, or open it and choose inside."
+        "Todo clipe salvo aparece lá pra escolher. Marque os clipes abaixo e mande, ou abra e escolha lá dentro.": "Every saved clip shows up there to choose. Mark the clips below and send them, or open it and choose inside.",
+        "Crie a chave": "Create the key",
+        "Cole aqui": "Paste it here",
+        "Em platform.claude.com, com a sua conta da Anthropic, em API Keys.": "At platform.claude.com, with your Anthropic account, under API Keys.",
+        "Ela fica no cofre do Windows deste PC e só vai pra Anthropic, junto com a fala transcrita dos clipes e o seu pedido. O vídeo não sai do PC.": "It stays in this PC's Windows vault and only goes to Anthropic, along with the clips' transcribed speech and your request. The video stays on your PC."
     })
 }
