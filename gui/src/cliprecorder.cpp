@@ -1007,7 +1007,9 @@ QVariantList ClipRecorder::library() const
 		juntar(QFileInfo(session_dir), true);
 	for(const QFileInfo &p : pastas)
 		// "Editados" é a saída da edição automática (IncipitEdicao), não uma transmissão
-		if(QDir(p.absoluteFilePath()) != QDir(session_dir) && p.fileName().compare(QStringLiteral("Editados"), Qt::CaseInsensitive) != 0)
+		// pasta que é link ou junção pra fora da pasta de clipes não entra na biblioteca (ataque de 30/11)
+		if(QDir(p.absoluteFilePath()) != QDir(session_dir) && p.fileName().compare(QStringLiteral("Editados"), Qt::CaseInsensitive) != 0
+			&& !p.isSymLink() && !p.isJunction())
 			juntar(p, false);
 	// clipes soltos na raiz (versão antiga ou copiados à mão)
 	QVariantList soltos;

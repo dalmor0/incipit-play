@@ -45,3 +45,21 @@ falso. As iscas continuaram no lugar.
   (`taskkill /T /F`) no sucesso, no Voltar, nos 20 s sem resposta e quando o app fecha, e apaga a pasta do perfil. Melhor
   caminho no futuro: `--remote-debugging-pipe` (sem porta), que pede ler os canais 3 e 4 do processo pelo C++.
 - **Login da Microsoft** acontece na página oficial, no Edge, num perfil só do Incipit Play (`%LOCALAPPDATA%\Incipit\Incipit Play\xbox-web`). O app nunca vê a senha.
+
+## Play manda clipe pro Edita Como Eu (30/11, ramo eco-play-edita)
+
+Contrato em `EDICAO/EDITA-COMO-EU/CONTRATO-PLAY.md` (repositório DAL-MORO). O Play só escreve na pasta "entrada" que o
+Edita registrou em `HKCU\Software\Incipit\Edita Como Eu`; nada vai pela rede.
+
+- **Só clipe da pasta de clipes.** `ClipRecorder::mandarProEdita` (e o `sendToEditing` antigo) recusa o que não for `.mp4`
+  morando dentro da pasta de clipes. O caminho é o final que o Windows abre (`GetFinalPathNameByHandleW`), que resolve link
+  simbólico e junção. Ataque de 30/11: caminho absoluto de fora, `..\..\`, `C:\Windows\win.ini`, um `.txt` e uma junção
+  (`mklink /J`) dentro da pasta de clipes apontando pra fora. **A junção passava** na primeira versão (o
+  `canonicalFilePath` do Qt não resolve junção); consertado com o caminho final do Windows e testado de novo.
+- **Nenhuma chave no pedido.** O `.json` que vai pra caixa leva só os campos do contrato (jogo, origem, forca_db, segundos,
+  criado, pedido, clipe, enviado_em, modo). Teste: um `.json` de clipe com `chave`, `token_psn` e `caminho` plantados
+  chegou na caixa sem nenhum dos três.
+- **Abrir o Edita fechado** só roda `python.exe`/`pythonw.exe` com um `servidor.py` (o que o Edita registrou), e só se o
+  processo registrado não estiver vivo. Quem escreve no HKCU do usuário já roda como ele.
+- **Edita fechado ou fora do PC:** o pedido fica na fila do Play (`edita/pendentes`, até 200, sem duplicar) e é conferido
+  de novo (arquivo existe, ainda dentro da pasta de clipes) na hora de entregar.
