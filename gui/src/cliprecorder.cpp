@@ -975,6 +975,7 @@ static QVariantMap DadosDoClipe(const QFileInfo &fi)
 		m[QStringLiteral("jogo")] = o.value(QStringLiteral("jogo")).toString();
 		m[QStringLiteral("segundos")] = o.value(QStringLiteral("segundos")).toDouble();
 		m[QStringLiteral("enviado")] = o.value(QStringLiteral("enviado")).toBool();
+		m[QStringLiteral("edita")] = o.value(QStringLiteral("edita")).toString();   // "" | enviado | guardado | erro
 		m[QStringLiteral("origem")] = o.value(QStringLiteral("origem")).toString();
 		m[QStringLiteral("forca")] = o.value(QStringLiteral("forca_db")).toDouble();
 	}
