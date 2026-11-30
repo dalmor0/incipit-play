@@ -81,6 +81,14 @@ public:
 	Q_INVOKABLE QString startSession(const QString &title);   // pasta "<data> <jogo>" desta transmissão
 	Q_INVOKABLE bool trash(const QString &path);              // vai pra Lixeira, não apaga de vez
 	Q_INVOKABLE QString sendToEditing(const QString &path, const QString &inbox, const QString &pedido);
+	// Edita Como Eu (app à parte, contrato em EDICAO/EDITA-COMO-EU/CONTRATO-PLAY.md): ele se registra em
+	// HKCU\Software\Incipit\Edita Como Eu (entrada, porta, python, script). Um pedido por clipe na pasta "entrada".
+	Q_INVOKABLE QVariantMap edita() const;                    // instalado, entrada, porta, url, pendentes
+	// manda um clipe da biblioteca: "enviado" (está na caixa do Edita), "guardado" (Edita não instalado: fica na fila
+	// do Play e vai sozinho depois), "fora" (caminho fora da pasta de clipes, recusado), "erro"
+	Q_INVOKABLE QString mandarProEdita(const QString &path, const QString &pedido, bool automatico);
+	Q_INVOKABLE int entregarPendentes();                      // fila guardada -> caixa do Edita, quando ele existir
+	Q_INVOKABLE bool abrirEdita();                            // sobe o servidor do Edita (se fechado) e abre a página
 	Q_INVOKABLE QString defaultEditingInbox() const;
 	Q_INVOKABLE QString tempCaptureDir() const;
 	Q_INVOKABLE bool removeTemp(const QString &path);
@@ -101,6 +109,7 @@ signals:
 	void clipFailed(const QString &reason);
 	void libraryChanged();
 	void obsStatus(const QString &text, bool ok);
+	void editaMudou(const QString &path, const QString &estado);   // estado de um clipe no Edita (enviado, guardado, erro)
 
 private:
 	explicit ClipRecorder(QObject *parent = nullptr);
@@ -113,6 +122,8 @@ private:
 	void stopMic();
 	void makeThumbnail(const QString &mp4);
 	void obsSave();
+	QString entregarProEdita(const QString &path, const QString &pedido, bool automatico, const QString &entrada);
+	void marcarEdita(const QString &path, const QString &estado);
 
 	struct Packet { QByteArray data; qint64 t_us; bool video; bool key; };
 
