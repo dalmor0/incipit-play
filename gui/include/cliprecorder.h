@@ -18,12 +18,12 @@ class QAudioSource;
 class QIODevice;
 
 // Clipe automático: acha os momentos fortes pelo som. Quadros de 100 ms; "base" é o percentil dos últimos 60 s e
-// "curto" a média de potência do último 1 s. Passou do limiar acima da base, segue o pico e salva o clipe uns
+// "curto" a média de potência dos últimos 2 s. Passou do limiar acima da base, segue o pico e salva o clipe uns
 // segundos depois. A mesma conta, em Python, está em ferramentas/clipe_auto.py (é lá que se mede antes e depois).
 class DetectorMomento
 {
 public:
-	struct Params { double limiar_db = 9.0; double base_s = 60.0; double percentil = 0.5; double curto_s = 1.0; };
+	struct Params { double limiar_db = 12.0; double base_s = 60.0; double percentil = 0.85; double curto_s = 2.0; double piso_base_db = -50.0; };
 	Params p;
 	void zerar();
 	void quadro(double db);                        // um quadro de 100 ms
@@ -143,7 +143,8 @@ private:
 	int auto_seconds = 30;
 	bool auto_mic = false;
 	int auto_count = 0;
-	double auto_limiar = 9.0;
+	double auto_limiar = 12.0;
+	std::deque<double> auto_disparos;   // hora (t_audio) dos gatilhos da última hora: teto de AUTO_TETO_HORA
 	DetectorMomento det_jogo, det_mic;
 	std::atomic<double> mic_exc{0.0};
 	double acc_pot = 0; size_t acc_n = 0; double t_audio = 0;

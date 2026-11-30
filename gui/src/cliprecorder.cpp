@@ -177,6 +177,9 @@ static const double AUTO_AQUECIMENTO_S = 20.0;   // começo da transmissão: a b
 static const double AUTO_INTERVALO_S = 45.0;     // um clipe automático no máximo a cada 45 s
 static const double AUTO_SEGUE_S = 8.0;          // segue o pico até 8 s
 static const double AUTO_DEPOIS_S = 6.0;         // o clipe termina 6 s depois do pico (a reação entra)
+static const int AUTO_TETO_HORA = 10;           // no máximo 10 clipes automáticos por hora corrida
+// Bancada de 30/11 (2,7 h de live, ferramentas/clipe_auto.py): com base no percentil 50 e média de 1 s o detector
+// disparava 61 a 70 vezes por hora. Percentil 85, média de 2 s, limiar 12 e piso de -50 dBFS deixam 6 a 9 por hora.
 
 void DetectorMomento::zerar()
 {
@@ -203,7 +206,7 @@ void DetectorMomento::quadro(double db)
 	std::vector<double> v(hist.begin(), hist.end());
 	const size_t k = std::min(v.size() - 1, size_t(p.percentil * double(v.size() - 1) + 0.5));
 	std::nth_element(v.begin(), v.begin() + long(k), v.end());
-	const double base = v[k];
+	const double base = std::max(v[k], p.piso_base_db);   // silêncio digital não vira base de -100 dB
 	double soma = 0;
 	for(double x : pot)
 		soma += x;
@@ -219,7 +222,7 @@ void ClipRecorder::setAuto(bool enabled, int seconds, int sensibilidade, bool us
 		auto_enabled = enabled;
 		auto_seconds = qBound(15, seconds, 120);
 		auto_mic = usarMic;
-		auto_limiar = sensibilidade <= 0 ? 12.0 : sensibilidade >= 2 ? 6.0 : 9.0;
+		auto_limiar = sensibilidade <= 0 ? 14.0 : sensibilidade >= 2 ? 9.0 : 12.0;
 		det_jogo.p.limiar_db = det_mic.p.limiar_db = auto_limiar;
 	}
 	const bool micAgora = enabled && usarMic;
@@ -287,8 +290,12 @@ void ClipRecorder::autoFrame(double db_jogo)
 		}
 		return;
 	}
-	if(t_audio >= AUTO_AQUECIMENTO_S && t_audio - ultimo_t >= AUTO_INTERVALO_S && det_jogo.pronto() && score >= limiar)
+	while(!auto_disparos.empty() && t_audio - auto_disparos.front() >= 3600.0)
+		auto_disparos.pop_front();
+	if(t_audio >= AUTO_AQUECIMENTO_S && t_audio - ultimo_t >= AUTO_INTERVALO_S && det_jogo.pronto() && score >= limiar
+		&& int(auto_disparos.size()) < AUTO_TETO_HORA)
 	{
+		auto_disparos.push_back(t_audio);
 		seguindo = true;
 		inicio_t = pico_t = t_audio;
 		pico_score = score;

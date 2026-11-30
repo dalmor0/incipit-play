@@ -156,6 +156,14 @@ InPagina {
                 InOpcao { texto: root.t("Só no atalho"); marcada: !cl.cfg.guardado.autoLigado; onClicked: cl.cfg.mudarAuto(false, cl.cfg.guardado.autoSegundos, cl.cfg.guardado.autoSensibilidade, cl.cfg.guardado.autoMic) }
             }
 
+            Item { visible: cl.cfg.guardado.autoLigado; Layout.preferredWidth: 1; Layout.preferredHeight: 1 }
+            InTexto {
+                visible: cl.cfg.guardado.autoLigado
+                Layout.fillWidth: true
+                tipo: "pequeno"
+                text: root.t("Em teste. O Play escolhe pela explosão de som, então acerta mais em jogo do que em live de conversa. No máximo 10 por hora, e o atalho continua valendo.")
+            }
+
             InTexto { visible: cl.cfg.guardado.autoLigado; text: root.t("Tamanho do automático"); font.weight: Font.DemiBold; Layout.alignment: Qt.AlignVCenter }
             InEscolha {
                 visible: cl.cfg.guardado.autoLigado

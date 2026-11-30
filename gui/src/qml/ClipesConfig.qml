@@ -21,7 +21,7 @@ QtObject {
         property bool obs: false
         property int obsPorta: 4455
         // clipe automático: o Play salva sozinho quando o som do jogo (e, se a pessoa quiser, o microfone) explode
-        property bool autoLigado: true
+        property bool autoLigado: false   // em teste (bancada de 30/11): a pessoa liga
         property int autoSegundos: 30
         property int autoSensibilidade: 1   // 0 baixa, 1 média, 2 alta
         property bool autoMic: false
