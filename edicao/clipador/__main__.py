@@ -4,8 +4,11 @@
          [--estilo creme|amarela|destaque|limpa] [--camera x,y,w,h] [--inicio S --fim S] [--titulo T]
          [--sem-legenda] [--zoom 0|0.5|1|2] [--musica PASTA] [--idioma pt|auto] [--modelo medium|small|base|large-v3]
   python -I -m clipador pedido "texto"      mostra o que o leitor entendeu (teste)
+  python -I -m clipador sugerir --plano ENTRADA.json --saida PASTA   escolhe os trechos de vários clipes (montagem.py)
+  python -I -m clipador montar --plano PLANO.json --saida PASTA      junta os trechos num vídeo só (montagem.py)
 
-A saída é uma linha JSON por evento (ver base.py). Tudo roda neste PC.
+A saída é uma linha JSON por evento (ver base.py). Tudo roda neste PC; só o "sugerir" com a chave da pessoa
+manda a fala transcrita (nunca o vídeo) pro Claude da conta dela.
 """
 import argparse
 import hashlib
@@ -18,12 +21,12 @@ from pathlib import Path
 
 from .base import Andamento, Falha, avisar, conferir_clipe, medir, pasta_trabalho, prioridade_baixa
 try:
-    from . import analise, camera as cam_mod, legenda, momento, pedido as ped, render
+    from . import analise, camera as cam_mod, legenda, momento, montagem, pedido as ped, render
 except ImportError as _e:   # DLL barrada pelo Windows (Smart App Control) ou pacote estragado
     avisar("erro", motivo="O Windows bloqueou uma parte do editor porque ela ainda não tem assinatura digital. Estamos resolvendo. Enquanto isso, os seus clipes continuam salvos e você pode assistir normalmente.", detalhe=repr(_e))
     sys.exit(3)
 
-VERSAO = "1.0.11"
+VERSAO = "1.1.0"
 _cancelar = {"v": False}
 
 
@@ -303,6 +306,10 @@ def main(argv=None):
     e.add_argument("--musica", default=None)
     e.add_argument("--idioma", default="pt")
     e.add_argument("--modelo", default="medium", choices=["medium", "small", "base", "large-v3"])
+    for nome in ("sugerir", "montar"):
+        m = sub.add_parser(nome)
+        m.add_argument("--plano", required=True)
+        m.add_argument("--saida", required=True)
     sub.add_parser("versao")
     t = sub.add_parser("pedido")
     t.add_argument("texto")
@@ -316,6 +323,14 @@ def main(argv=None):
         return 0
     _vigia_cancelar()
     try:
+        if a.cmd == "sugerir":
+            prioridade_baixa()
+            montagem.sugerir(a, cancelado, pasta_cache, chave)
+            return 0
+        if a.cmd == "montar":
+            prioridade_baixa()
+            montagem.montar(a, cancelado)
+            return 0
         editar(a)
         return 0
     except Falha as f:

@@ -11,8 +11,29 @@
 #include <QVariantList>
 #include <QAbstractNativeEventFilter>
 #include <deque>
+#include <atomic>
 
 class QWebSocket;
+class QAudioSource;
+class QIODevice;
+
+// Clipe automático: acha os momentos fortes pelo som. Quadros de 100 ms; "base" é o percentil dos últimos 60 s e
+// "curto" a média de potência do último 1 s. Passou do limiar acima da base, segue o pico e salva o clipe uns
+// segundos depois. A mesma conta, em Python, está em ferramentas/clipe_auto.py (é lá que se mede antes e depois).
+class DetectorMomento
+{
+public:
+	struct Params { double limiar_db = 9.0; double base_s = 60.0; double percentil = 0.5; double curto_s = 1.0; };
+	Params p;
+	void zerar();
+	void quadro(double db);                        // um quadro de 100 ms
+	double excesso() const { return exc; }         // dB acima da base agora
+	bool pronto() const { return hist.size() >= 100; }   // 10 s de histórico
+private:
+	std::deque<double> hist;     // db dos quadros, até base_s
+	std::deque<double> pot;      // potência dos quadros, até curto_s
+	double exc = 0;
+};
 
 class ClipRecorder : public QObject, public QAbstractNativeEventFilter
 {
@@ -21,6 +42,9 @@ class ClipRecorder : public QObject, public QAbstractNativeEventFilter
 	Q_PROPERTY(bool hotkeyActive READ hotkeyActive NOTIFY hotkeyChanged)
 	Q_PROPERTY(QString hotkeyText READ hotkeyText NOTIFY hotkeyChanged)
 	Q_PROPERTY(int bufferMegabytes READ bufferMegabytes NOTIFY bufferChanged)
+	Q_PROPERTY(bool autoEnabled READ autoEnabled NOTIFY autoChanged)
+	Q_PROPERTY(bool micActive READ micActive NOTIFY autoChanged)
+	Q_PROPERTY(int autoCount READ autoCount NOTIFY autoChanged)      // clipes automáticos desta transmissão
 
 public:
 	static ClipRecorder *instance();
@@ -31,12 +55,16 @@ public:
 	void pushVideo(const uint8_t *buf, size_t size);
 	void setAudioFormat(int channels, int rate);
 	void pushAudio(const uint8_t *buf, size_t size);
+	void analyzeAudio(const int16_t *pcm, size_t frames);   // PCM decodificado (thread do áudio): alimenta o clipe automático
 	bool wantsKeyframe();      // true quando faz mais de 8 s sem quadro-chave (o StreamSession pede um ao console)
 
 	bool streaming() const { return is_streaming; }
 	bool hotkeyActive() const { return hotkey_registered; }
 	QString hotkeyText() const { return hotkey_text; }
 	int bufferMegabytes() const { return int(buffer_bytes / (1024 * 1024)); }
+	bool autoEnabled() const { return auto_enabled; }
+	bool micActive() const { return mic_source != nullptr; }
+	int autoCount() const { return auto_count; }
 
 	// para a interface
 	Q_INVOKABLE int seconds() const { return clip_seconds; }
@@ -45,6 +73,9 @@ public:
 	Q_INVOKABLE QString clipsDir() const;
 	Q_INVOKABLE void setClipsDir(const QString &dir);
 	Q_INVOKABLE QString saveNow();                            // salva o fim do Remote Play; caminho ou vazio
+	Q_INVOKABLE QString saveNowFrom(const QString &origem);   // "atalho" | "botao": fica escrito no .json do clipe
+	// clipe automático: ligado, quantos segundos cada um, sensibilidade (0 baixa, 1 média, 2 alta), microfone
+	Q_INVOKABLE void setAuto(bool enabled, int seconds, int sensibilidade, bool usarMic);
 	Q_INVOKABLE QString saveTailOfFiles(const QStringList &files, int seconds, const QString &title);
 	Q_INVOKABLE QVariantList library() const;                 // sessões (pastas), a atual primeiro, cada uma com seus clipes
 	Q_INVOKABLE QString startSession(const QString &title);   // pasta "<data> <jogo>" desta transmissão
@@ -65,6 +96,8 @@ signals:
 	void bufferChanged();
 	void clipRequested();                                     // o atalho foi apertado (a aba Switch escuta)
 	void clipSaved(const QString &path, const QString &title, double seconds);
+	void autoChanged();
+	void autoClipSaved(const QString &path, double score);
 	void clipFailed(const QString &reason);
 	void libraryChanged();
 	void obsStatus(const QString &text, bool ok);
@@ -73,7 +106,11 @@ private:
 	explicit ClipRecorder(QObject *parent = nullptr);
 	void onHotkey();
 	void trimLocked();
-	void writeSidecar(const QString &mp4, const QString &title, double seconds);
+	void writeSidecar(const QString &mp4, const QString &title, double seconds, const QString &origem = QString(), double score = 0);
+	QString saveRange(int secs, const QString &origem, double score);
+	void autoFrame(double db_jogo);
+	void startMic();
+	void stopMic();
 	void makeThumbnail(const QString &mp4);
 	void obsSave();
 
@@ -100,6 +137,20 @@ private:
 	bool hotkey_registered = false;
 	QString hotkey_text;
 	unsigned hotkey_mod = 0, hotkey_vk = 0;
+
+	// clipe automático (detector e acumuladores mexidos só na thread do áudio; o resto, na principal)
+	bool auto_enabled = false;
+	int auto_seconds = 30;
+	bool auto_mic = false;
+	int auto_count = 0;
+	double auto_limiar = 9.0;
+	DetectorMomento det_jogo, det_mic;
+	std::atomic<double> mic_exc{0.0};
+	double acc_pot = 0; size_t acc_n = 0; double t_audio = 0;
+	bool seguindo = false; double pico_t = 0, pico_score = 0, inicio_t = 0, ultimo_t = -1e9;
+	QAudioSource *mic_source = nullptr;
+	QIODevice *mic_io = nullptr;
+	double mic_acc = 0; size_t mic_n = 0;
 
 	bool obs_enabled = false;
 	int obs_port = 4455;

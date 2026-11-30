@@ -2881,6 +2881,7 @@ static void AudioSettingsCb(uint32_t channels, uint32_t rate, void *user)
 static void AudioFrameCb(int16_t *buf, size_t samples_count, void *user)
 {
 	auto session = reinterpret_cast<StreamSession *>(user);
+	ClipRecorder::instance()->analyzeAudio(buf, samples_count);   // Incipit Play: clipe automático pelo som do jogo
 	StreamSessionPrivate::PushAudioFrame(session, buf, samples_count);
 }
 

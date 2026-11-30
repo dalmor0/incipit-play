@@ -19,6 +19,12 @@
 #include <QVideoSink>
 #include <QVideoFrame>
 #include <QWebSocket>
+#include <QAudioSource>
+#include <QAudioFormat>
+#include <QMediaDevices>
+#include <QAudioDevice>
+#include <algorithm>
+#include <cmath>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QRegularExpression>
 #include <functional>
@@ -164,6 +170,197 @@ static int OpusSamples(const uint8_t *b, size_t n)
 	return frames * us * 48 / 1000;
 }
 
+// ---------------------------------------------------------------- clipe automático
+
+// tempos do gatilho (os mesmos de ferramentas/clipe_auto.py)
+static const double AUTO_AQUECIMENTO_S = 20.0;   // começo da transmissão: a base ainda não sabe o normal do jogo
+static const double AUTO_INTERVALO_S = 45.0;     // um clipe automático no máximo a cada 45 s
+static const double AUTO_SEGUE_S = 8.0;          // segue o pico até 8 s
+static const double AUTO_DEPOIS_S = 6.0;         // o clipe termina 6 s depois do pico (a reação entra)
+
+void DetectorMomento::zerar()
+{
+	hist.clear();
+	pot.clear();
+	exc = 0;
+}
+
+void DetectorMomento::quadro(double db)
+{
+	hist.push_back(db);
+	const size_t max_hist = size_t(p.base_s * 10);
+	while(hist.size() > max_hist)
+		hist.pop_front();
+	pot.push_back(std::pow(10.0, db / 10.0));
+	const size_t max_pot = std::max<size_t>(1, size_t(p.curto_s * 10 + 0.5));
+	while(pot.size() > max_pot)
+		pot.pop_front();
+	if(hist.size() < 100)
+	{
+		exc = 0;
+		return;
+	}
+	std::vector<double> v(hist.begin(), hist.end());
+	const size_t k = std::min(v.size() - 1, size_t(p.percentil * double(v.size() - 1) + 0.5));
+	std::nth_element(v.begin(), v.begin() + long(k), v.end());
+	const double base = v[k];
+	double soma = 0;
+	for(double x : pot)
+		soma += x;
+	const double curto = 10.0 * std::log10(soma / double(pot.size()) + 1e-10);
+	exc = std::max(0.0, curto - base);
+}
+
+void ClipRecorder::setAuto(bool enabled, int seconds, int sensibilidade, bool usarMic)
+{
+	const bool micAntes = auto_enabled && auto_mic;
+	{
+		QMutexLocker l(&mutex);
+		auto_enabled = enabled;
+		auto_seconds = qBound(15, seconds, 120);
+		auto_mic = usarMic;
+		auto_limiar = sensibilidade <= 0 ? 12.0 : sensibilidade >= 2 ? 6.0 : 9.0;
+		det_jogo.p.limiar_db = det_mic.p.limiar_db = auto_limiar;
+	}
+	const bool micAgora = enabled && usarMic;
+	if(is_streaming && micAgora != micAntes)
+	{
+		if(micAgora) startMic(); else stopMic();
+	}
+	emit autoChanged();
+}
+
+// PCM do jogo, já decodificado (thread do áudio da sessão)
+void ClipRecorder::analyzeAudio(const int16_t *pcm, size_t frames)
+{
+	if(!auto_enabled || !pcm)
+		return;
+	const int ch = qMax(1, audio_channels);
+	const size_t alvo = size_t(qMax(8000, audio_rate) / 10);
+	for(size_t i = 0; i < frames; i++)
+	{
+		double m = 0;
+		for(int c = 0; c < ch; c++)
+			m += pcm[i * size_t(ch) + size_t(c)];
+		m /= double(ch) * 32768.0;
+		acc_pot += m * m;
+		if(++acc_n >= alvo)
+		{
+			autoFrame(10.0 * std::log10(acc_pot / double(acc_n) + 1e-10));
+			acc_pot = 0;
+			acc_n = 0;
+		}
+	}
+}
+
+void ClipRecorder::autoFrame(double db_jogo)
+{
+	t_audio += 0.1;
+	det_jogo.quadro(db_jogo);
+	const double score = std::max(det_jogo.excesso(), mic_exc.load());
+	const double limiar = auto_limiar;
+	if(seguindo)
+	{
+		if(score > pico_score)
+		{
+			pico_score = score;
+			pico_t = t_audio;
+		}
+		if(score < limiar - 3.0 || t_audio - inicio_t >= AUTO_SEGUE_S)
+		{
+			seguindo = false;
+			ultimo_t = t_audio;
+			const int espera = int(std::max(0.0, pico_t + AUTO_DEPOIS_S - t_audio) * 1000);
+			const double sc = pico_score;
+			QMetaObject::invokeMethod(this, [this, espera, sc]() {
+				QTimer::singleShot(espera, this, [this, sc]() {
+					if(!is_streaming || !auto_enabled)
+						return;
+					const QString out = saveRange(auto_seconds, QStringLiteral("auto"), sc);
+					if(!out.isEmpty())
+					{
+						auto_count++;
+						emit autoChanged();
+					}
+				});
+			}, Qt::QueuedConnection);
+		}
+		return;
+	}
+	if(t_audio >= AUTO_AQUECIMENTO_S && t_audio - ultimo_t >= AUTO_INTERVALO_S && det_jogo.pronto() && score >= limiar)
+	{
+		seguindo = true;
+		inicio_t = pico_t = t_audio;
+		pico_score = score;
+	}
+}
+
+// microfone do PC: só a medida do volume (nada é gravado nem sai do PC); grito e risada do jogador contam
+void ClipRecorder::startMic()
+{
+	if(mic_source)
+		return;
+	const QAudioDevice dev = QMediaDevices::defaultAudioInput();
+	if(dev.isNull())
+		return;
+	QAudioFormat f;
+	f.setSampleRate(48000);
+	f.setChannelCount(1);
+	f.setSampleFormat(QAudioFormat::Int16);
+	if(!dev.isFormatSupported(f))
+		f = dev.preferredFormat();
+	if(f.sampleFormat() != QAudioFormat::Int16 && f.sampleFormat() != QAudioFormat::Float)
+		return;
+	det_mic.zerar();
+	mic_exc = 0;
+	mic_acc = 0;
+	mic_n = 0;
+	mic_source = new QAudioSource(dev, f, this);
+	mic_io = mic_source->start();
+	if(!mic_io)
+	{
+		mic_source->deleteLater();
+		mic_source = nullptr;
+		return;
+	}
+	const int ch = qMax(1, f.channelCount());
+	const bool flt = f.sampleFormat() == QAudioFormat::Float;
+	const size_t alvo = size_t(qMax(8000, f.sampleRate()) / 10);
+	connect(mic_io, &QIODevice::readyRead, this, [this, ch, flt, alvo]() {
+		if(!mic_io)
+			return;
+		const QByteArray b = mic_io->readAll();
+		const size_t passo = size_t(ch) * (flt ? sizeof(float) : sizeof(int16_t));
+		const size_t n = size_t(b.size()) / passo;
+		for(size_t i = 0; i < n; i++)
+		{
+			double x = flt ? double(reinterpret_cast<const float *>(b.constData())[i * size_t(ch)])
+				: double(reinterpret_cast<const int16_t *>(b.constData())[i * size_t(ch)]) / 32768.0;
+			mic_acc += x * x;
+			if(++mic_n >= alvo)
+			{
+				det_mic.quadro(10.0 * std::log10(mic_acc / double(mic_n) + 1e-10));
+				mic_exc = det_mic.pronto() ? det_mic.excesso() : 0.0;
+				mic_acc = 0;
+				mic_n = 0;
+			}
+		}
+	});
+	emit autoChanged();
+}
+
+void ClipRecorder::stopMic()
+{
+	if(!mic_source)
+		return;
+	mic_source->stop();
+	mic_source->deleteLater();
+	mic_source = nullptr;
+	mic_io = nullptr;
+	mic_exc = 0;
+	emit autoChanged();
+}
+
 // ---------------------------------------------------------------- vindo da sessão
 
 void ClipRecorder::beginStream(bool is_hevc, const QString &t, int width, int height)
@@ -181,7 +378,19 @@ void ClipRecorder::beginStream(bool is_hevc, const QString &t, int width, int he
 		session_dir.clear();
 		last_key_request_us = -1;
 		is_streaming = true;
+		det_jogo.zerar();
+		acc_pot = 0;
+		acc_n = 0;
+		t_audio = 0;
+		seguindo = false;
+		ultimo_t = -1e9;
 	}
+	QMetaObject::invokeMethod(this, [this]() {
+		auto_count = 0;
+		if(auto_enabled && auto_mic)
+			startMic();
+		emit autoChanged();
+	}, Qt::QueuedConnection);
 	emit streamingChanged();
 }
 
@@ -193,6 +402,7 @@ void ClipRecorder::endStream()
 		buffer_bytes = 0;
 		is_streaming = false;
 	}
+	QMetaObject::invokeMethod(this, [this]() { stopMic(); }, Qt::QueuedConnection);
 	emit streamingChanged();
 	emit bufferChanged();
 }
@@ -201,7 +411,7 @@ void ClipRecorder::trimLocked()
 {
 	if(ring.empty())
 		return;
-	const qint64 keep_us = qint64(clip_seconds + 12) * 1000000;
+	const qint64 keep_us = qint64(qMax(clip_seconds, auto_enabled ? auto_seconds : 0) + 12) * 1000000;
 	const qint64 newest = ring.back().t_us;
 	// teto de 900 MB, só por segurança (90 s de 1080p60 dão uns 170 MB)
 	while(!ring.empty() && (newest - ring.front().t_us > keep_us || buffer_bytes > 900ll * 1024 * 1024))
@@ -381,7 +591,7 @@ void ClipRecorder::onHotkey()
 {
 	emit clipRequested();
 	if(is_streaming)
-		saveNow();
+		saveRange(clip_seconds, QStringLiteral("atalho"), 0);
 	if(obs_enabled)
 		obsSave();
 }
@@ -507,18 +717,30 @@ static QString EscreverMp4(const QString &out, const Recorte &r, bool hevc, int 
 
 QString ClipRecorder::saveNow()
 {
+	return saveRange(clip_seconds, QStringLiteral("botao"), 0);
+}
+
+QString ClipRecorder::saveNowFrom(const QString &origem)
+{
+	return saveRange(clip_seconds, origem == QLatin1String("atalho") ? origem : QStringLiteral("botao"), 0);
+}
+
+QString ClipRecorder::saveRange(int pedidos, const QString &origem, double score)
+{
 	Recorte r;
 	bool is_hevc;
 	int ch, rate, secs, w, h;
 	QString t;
+	const bool automatico = origem == QLatin1String("auto");
 	{
 		QMutexLocker l(&mutex);
 		if(!is_streaming || ring.empty())
 		{
-			emit clipFailed(QStringLiteral("Não tem jogo rodando agora."));
+			if(!automatico)
+				emit clipFailed(QStringLiteral("Não tem jogo rodando agora."));
 			return QString();
 		}
-		secs = clip_seconds;
+		secs = qBound(5, pedidos, 300);
 		const qint64 corte = ring.back().t_us - qint64(secs) * 1000000;
 		// começa no último quadro-chave antes do corte (ou no primeiro depois, se não houver)
 		size_t inicio = 0;
@@ -538,7 +760,8 @@ QString ClipRecorder::saveNow()
 		}
 		if(!achou)
 		{
-			emit clipFailed(QStringLiteral("Ainda sem quadro-chave do console. Tente de novo em alguns segundos."));
+			if(!automatico)
+				emit clipFailed(QStringLiteral("Ainda sem quadro-chave do console. Tente de novo em alguns segundos."));
 			return QString();
 		}
 		for(size_t i = inicio; i < ring.size(); i++)
@@ -558,19 +781,22 @@ QString ClipRecorder::saveNow()
 	}
 	if(session_dir.isEmpty() || session_title != t)
 		startSession(t);
-	const QString out = NovoNome(session_dir, t);
-	(void)QtConcurrent::run([this, out, r = std::move(r), is_hevc, w, h, ch, rate, t]() {
+	const QString out = NovoNome(session_dir, automatico ? t + QStringLiteral(" auto") : t);
+	(void)QtConcurrent::run([this, out, r = std::move(r), is_hevc, w, h, ch, rate, t, origem, score, automatico]() {
 		double dur = 0;
 		const QString erro = EscreverMp4(out, r, is_hevc, w, h, ch, rate, &dur);
-		QMetaObject::invokeMethod(this, [this, out, erro, t, dur]() {
+		QMetaObject::invokeMethod(this, [this, out, erro, t, dur, origem, score, automatico]() {
 			if(!erro.isEmpty())
 			{
-				emit clipFailed(QStringLiteral("O clipe não salvou: ") + erro + QLatin1Char('.'));
+				if(!automatico)
+					emit clipFailed(QStringLiteral("O clipe não salvou: ") + erro + QLatin1Char('.'));
 				return;
 			}
-			writeSidecar(out, t, dur);
+			writeSidecar(out, t, dur, origem, score);
 			makeThumbnail(out);
 			emit clipSaved(out, t, dur);
+			if(automatico)
+				emit autoClipSaved(out, score);
 			emit libraryChanged();
 		}, Qt::QueuedConnection);
 	});
@@ -669,7 +895,7 @@ QString ClipRecorder::saveTailOfFiles(const QStringList &files, int seconds, con
 				emit clipFailed(QStringLiteral("O clipe não salvou: ") + erro + QLatin1Char('.'));
 				return;
 			}
-			writeSidecar(out, t, dur);
+			writeSidecar(out, t, dur, QStringLiteral("placa"));
 			makeThumbnail(out);
 			emit clipSaved(out, t, dur);
 			emit libraryChanged();
@@ -678,10 +904,14 @@ QString ClipRecorder::saveTailOfFiles(const QStringList &files, int seconds, con
 	return out;
 }
 
-void ClipRecorder::writeSidecar(const QString &mp4, const QString &t, double seconds)
+void ClipRecorder::writeSidecar(const QString &mp4, const QString &t, double seconds, const QString &origem, double score)
 {
 	QJsonObject o;
 	o[QStringLiteral("jogo")] = t;
+	if(!origem.isEmpty())
+		o[QStringLiteral("origem")] = origem;              // auto | atalho | botao | placa
+	if(score > 0)
+		o[QStringLiteral("forca_db")] = qRound(score * 10) / 10.0;
 	o[QStringLiteral("segundos")] = qRound(seconds * 10) / 10.0;
 	o[QStringLiteral("criado")] = QDateTime::currentDateTime().toString(Qt::ISODate);
 	QFile f(mp4.left(mp4.size() - 4) + QStringLiteral(".json"));
@@ -730,6 +960,8 @@ static QVariantMap DadosDoClipe(const QFileInfo &fi)
 		m[QStringLiteral("jogo")] = o.value(QStringLiteral("jogo")).toString();
 		m[QStringLiteral("segundos")] = o.value(QStringLiteral("segundos")).toDouble();
 		m[QStringLiteral("enviado")] = o.value(QStringLiteral("enviado")).toBool();
+		m[QStringLiteral("origem")] = o.value(QStringLiteral("origem")).toString();
+		m[QStringLiteral("forca")] = o.value(QStringLiteral("forca_db")).toDouble();
 	}
 	const QString jpg = base + QStringLiteral(".jpg");
 	m[QStringLiteral("miniatura")] = QFileInfo::exists(jpg) ? QUrl::fromLocalFile(jpg).toString() + QStringLiteral("?") + QString::number(QFileInfo(jpg).lastModified().toMSecsSinceEpoch()) : QString();

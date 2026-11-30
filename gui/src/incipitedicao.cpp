@@ -1,6 +1,7 @@
 // Incipit Play · edição automática dos clipes. Ver incipitedicao.h.
 #include "incipitedicao.h"
 #include "cliprecorder.h"
+#include "incipitcofre.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -22,6 +23,7 @@
 #include <QStorageInfo>
 #include <QTimer>
 #include <QUrl>
+#include <QRegularExpression>
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -141,6 +143,7 @@ bool IncipitEdicao::editar(const QString &clipe, const QVariantMap &opcoes)
 		definir(QStringLiteral("erro"), 0, QString());
 		return false;
 	}
+	m_modo = QStringLiteral("editar");
 	m_clipe = fi.canonicalFilePath();
 	m_opcoes = opcoes;
 	m_resultado.clear();
@@ -324,10 +327,13 @@ void IncipitEdicao::comecar()
 	m_recebeuFim = false;
 	const QString saida = pastaSaida();
 	QDir().mkpath(saida);
-	QStringList args = {QStringLiteral("-I"), QStringLiteral("-X"), QStringLiteral("utf8"), QStringLiteral("-m"), QStringLiteral("clipador"),
-		QStringLiteral("editar"), QStringLiteral("--clipe=") + QDir::toNativeSeparators(m_clipe),
-		QStringLiteral("--saida=") + QDir::toNativeSeparators(saida)};
-	const QString pedido = m_opcoes.value(QStringLiteral("pedido")).toString().left(500).simplified();
+	const bool montagem = m_modo == QStringLiteral("sugerir") || m_modo == QStringLiteral("montar");
+	QStringList args = {QStringLiteral("-I"), QStringLiteral("-X"), QStringLiteral("utf8"), QStringLiteral("-m"), QStringLiteral("clipador")};
+	if(montagem)
+		args << m_modo << QStringLiteral("--plano=") + QDir::toNativeSeparators(m_plano) << QStringLiteral("--saida=") + QDir::toNativeSeparators(saida);
+	else
+		args << QStringLiteral("editar") << QStringLiteral("--clipe=") + QDir::toNativeSeparators(m_clipe) << QStringLiteral("--saida=") + QDir::toNativeSeparators(saida);
+	const QString pedido = montagem ? QString() : m_opcoes.value(QStringLiteral("pedido")).toString().left(500).simplified();
 	if(!pedido.isEmpty())
 		args << QStringLiteral("--pedido=") + pedido;
 	const QString layout = m_opcoes.value(QStringLiteral("layout")).toString();
@@ -348,7 +354,7 @@ void IncipitEdicao::comecar()
 	const double fim = m_opcoes.value(QStringLiteral("fim"), -1).toDouble();
 	if(ini >= 0 && fim > ini)
 		args << QStringLiteral("--inicio") << QString::number(ini, 'f', 2) << QStringLiteral("--fim") << QString::number(fim, 'f', 2);
-	const QVariantList cam = m_opcoes.value(QStringLiteral("camera")).toList();
+	const QVariantList cam = montagem ? QVariantList() : m_opcoes.value(QStringLiteral("camera")).toList();
 	if(cam.size() == 4)
 	{
 		QStringList c;
@@ -372,6 +378,15 @@ void IncipitEdicao::comecar()
 	env.insert(QStringLiteral("INCIPIT_EDICAO_CACHE"), QDir::toNativeSeparators(base() + QStringLiteral("/edicao-cache")));
 	env.remove(QStringLiteral("PYTHONHOME"));
 	env.remove(QStringLiteral("PYTHONPATH"));
+	env.remove(QStringLiteral("INCIPIT_CLAUDE_CHAVE"));
+	env.remove(QStringLiteral("ANTHROPIC_API_KEY"));
+	// a chave da pessoa só vai pro "sugerir" e pelo ambiente do processo (nunca na linha de comando, que outros veem)
+	if(m_modo == QStringLiteral("sugerir"))
+	{
+		const QString k = chaveClaude();
+		if(!k.isEmpty())
+			env.insert(QStringLiteral("INCIPIT_CLAUDE_CHAVE"), k);
+	}
 	m_proc->setProcessEnvironment(env);
 #ifdef Q_OS_WIN
 	m_proc->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *a) {
@@ -416,7 +431,7 @@ void IncipitEdicao::comecar()
 		}
 	});
 	definir(QStringLiteral("editando"), 0, QStringLiteral("Preparando"));
-	registrar(QStringLiteral("editar ") + m_clipe);
+	registrar(m_modo + QStringLiteral(" ") + (montagem ? m_plano : m_clipe));
 	m_proc->start();
 #ifdef Q_OS_WIN
 	if(m_proc && m_proc->processId())
@@ -467,6 +482,14 @@ void IncipitEdicao::lerSaida()
 			m_pct = qBound(0.0, o.value(QStringLiteral("pct")).toDouble(), 100.0);
 			m_etapa = o.value(QStringLiteral("texto")).toString().left(200);
 			emit mudou();
+		}
+		else if(tipo == QStringLiteral("sugestao"))
+		{
+			m_recebeuFim = true;
+			m_resultado = o.toVariantMap();
+			registrar(QStringLiteral("sugestao ") + o.value(QStringLiteral("quem")).toString());
+			definir(QStringLiteral("pronto"), 100, QString());
+			emit terminou(true);
 		}
 		else if(tipo == QStringLiteral("pronto"))
 		{
@@ -629,4 +652,182 @@ bool IncipitEdicao::abrirPasta(const QString &pasta) const
 	if(!fi.isDir() || (fi.canonicalFilePath().compare(raiz, Qt::CaseInsensitive) != 0 && !dentroDe(pasta, raiz)))
 		return false;
 	return QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absoluteFilePath()));
+}
+
+// ---------------------------------------------------------------- montagem
+
+bool IncipitEdicao::comecarModo(const QString &modo, const QJsonObject &plano)
+{
+	if(m_estado == QStringLiteral("baixando") || m_estado == QStringLiteral("editando") || m_estado == QStringLiteral("fila"))
+		return false;
+	const QString pasta = base() + QStringLiteral("/montagem");
+	QDir().mkpath(pasta);
+	// planos velhos saem
+	QDir d(pasta);
+	for(const QFileInfo &f : d.entryInfoList({QStringLiteral("*.json")}, QDir::Files))
+		if(f.lastModified().secsTo(QDateTime::currentDateTime()) > 3600)
+			QFile::remove(f.filePath());
+	m_plano = pasta + QStringLiteral("/") + modo + QStringLiteral("-") + QString::number(QDateTime::currentMSecsSinceEpoch()) + QStringLiteral(".json");
+	QFile f(m_plano);
+	if(!f.open(QIODevice::WriteOnly))
+	{
+		m_motivo = QStringLiteral("Não deu pra gravar o plano da montagem no disco.");
+		definir(QStringLiteral("erro"), 0, QString());
+		return false;
+	}
+	f.write(QJsonDocument(plano).toJson(QJsonDocument::Compact));
+	f.close();
+	m_modo = modo;
+	m_clipe.clear();
+	m_opcoes.clear();
+	m_resultado.clear();
+	m_motivo.clear();
+	m_cancelado = false;
+	m_furouFila = false;
+	if(!pacotePronto())
+	{
+		baixarPacote();
+		return true;
+	}
+	if(ClipRecorder::instance()->streaming())
+	{
+		definir(QStringLiteral("fila"), 0, QStringLiteral("Começa quando você sair do jogo"));
+		return true;
+	}
+	comecar();
+	return true;
+}
+
+static QString clipeDaBiblioteca(const QString &c)
+{
+	const QFileInfo fi(c);
+	const QString ext = fi.suffix().toLower();
+	if(!fi.isFile() || !(ext == QStringLiteral("mp4") || ext == QStringLiteral("mkv") || ext == QStringLiteral("mov")))
+		return QString();
+	const QString raiz = QDir(ClipRecorder::instance()->clipsDir()).canonicalPath();
+	const QString alvo = fi.canonicalFilePath();
+	if(raiz.isEmpty() || !alvo.startsWith(raiz + QLatin1Char('/'), Qt::CaseInsensitive))
+		return QString();
+	return alvo;
+}
+
+bool IncipitEdicao::sugerirMontagem(const QStringList &clipes, const QString &pedido, const QString &formato)
+{
+	QJsonArray lista;
+	for(const QString &c : clipes)
+	{
+		const QString ok = clipeDaBiblioteca(c);
+		if(!ok.isEmpty() && lista.size() < 30)
+			lista.append(QDir::toNativeSeparators(ok));
+	}
+	if(lista.isEmpty())
+	{
+		m_motivo = QStringLiteral("Escolha pelo menos um clipe da sua pasta de clipes.");
+		definir(QStringLiteral("erro"), 0, QString());
+		return false;
+	}
+	return comecarModo(QStringLiteral("sugerir"), QJsonObject{
+		{QStringLiteral("clipes"), lista},
+		{QStringLiteral("pedido"), pedido.left(2000)},
+		{QStringLiteral("formato"), formato == QStringLiteral("vertical") ? formato : QStringLiteral("horizontal")}});
+}
+
+bool IncipitEdicao::montar(const QVariantList &trechos, const QString &formato, const QString &nome)
+{
+	QJsonArray lista;
+	for(const QVariant &v : trechos)
+	{
+		const QVariantMap t = v.toMap();
+		if(!t.value(QStringLiteral("entra"), true).toBool())
+			continue;
+		const QString ok = clipeDaBiblioteca(t.value(QStringLiteral("clipe")).toString());
+		const double a = t.value(QStringLiteral("inicio")).toDouble(), b = t.value(QStringLiteral("fim")).toDouble();
+		if(ok.isEmpty() || !(b > a) || a < 0 || lista.size() >= 200)
+			continue;
+		lista.append(QJsonObject{{QStringLiteral("clipe"), QDir::toNativeSeparators(ok)}, {QStringLiteral("inicio"), a}, {QStringLiteral("fim"), b}});
+	}
+	if(lista.isEmpty())
+	{
+		m_motivo = QStringLiteral("Nenhum trecho marcado pra entrar. Marque pelo menos um.");
+		definir(QStringLiteral("erro"), 0, QString());
+		return false;
+	}
+	QString n = nome.left(60);
+	n.remove(QRegularExpression(QStringLiteral("[^\\w\\- ]")));
+	return comecarModo(QStringLiteral("montar"), QJsonObject{
+		{QStringLiteral("trechos"), lista},
+		{QStringLiteral("formato"), formato == QStringLiteral("vertical") ? formato : QStringLiteral("horizontal")},
+		{QStringLiteral("nome"), n.simplified()}});
+}
+
+// ---------------------------------------------------------------- Edita Como Eu: a chave da Anthropic da pessoa
+
+QString IncipitEdicao::chaveClaude() const
+{
+	return IncipitCofre::Abrir(QSettings().value(QStringLiteral("edicao/claudeChaveCofre")).toString());
+}
+
+bool IncipitEdicao::claudeConectado() const
+{
+	return !chaveClaude().isEmpty();
+}
+
+QString IncipitEdicao::claudeFinal() const
+{
+	const QString k = chaveClaude();
+	return k.size() > 8 ? QStringLiteral("…") + k.right(4) : QString();
+}
+
+void IncipitEdicao::conectarClaude(const QString &chave)
+{
+	const QString k = chave.trimmed();
+	// só o formato das chaves do Console; nada de token de login do claude.ai
+	static const QRegularExpression formato(QStringLiteral("^sk-ant-api[0-9]{2}-[A-Za-z0-9_\\-]{20,200}$"));
+	if(!formato.match(k).hasMatch())
+	{
+		emit claudeResposta(false, k.startsWith(QStringLiteral("sk-ant-oat")) || k.startsWith(QStringLiteral("sk-ant-sid"))
+			? QStringLiteral("Isso é um login do claude.ai, não uma chave de API. Crie a chave em platform.claude.com, em API Keys.")
+			: QStringLiteral("Isso não parece uma chave de API da Anthropic. Ela começa com sk-ant-api."));
+		return;
+	}
+	if(!m_rede)
+		m_rede = new QNetworkAccessManager(this);
+	QNetworkRequest req{QUrl(QStringLiteral("https://api.anthropic.com/v1/models?limit=1"))};
+	req.setRawHeader("x-api-key", k.toLatin1());
+	req.setRawHeader("anthropic-version", "2023-06-01");
+	req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("IncipitPlay"));
+	req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+	req.setTransferTimeout(15000);
+	m_testandoChave = true;
+	emit claudeMudou();
+	QNetworkReply *r = m_rede->get(req);
+	connect(r, &QNetworkReply::finished, this, [this, r, k]() {
+		r->deleteLater();
+		m_testandoChave = false;
+		const int http = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		if(http == 200)
+		{
+			QSettings().setValue(QStringLiteral("edicao/claudeChaveCofre"), IncipitCofre::Proteger(k));
+			registrar(QStringLiteral("claude: chave conectada"));
+			emit claudeMudou();
+			emit claudeResposta(true, QStringLiteral("Conectado. A edição usa o Claude da sua conta."));
+			return;
+		}
+		emit claudeMudou();
+		if(http == 401)
+			emit claudeResposta(false, QStringLiteral("A Anthropic recusou essa chave. Confira se copiou inteira e se ela não foi apagada."));
+		else if(http == 403)
+			emit claudeResposta(false, QStringLiteral("Essa chave não tem permissão. Confira a conta em platform.claude.com."));
+		else if(http == 0)
+			emit claudeResposta(false, QStringLiteral("Sem conexão com a Anthropic. Confira a internet e tente de novo."));
+		else
+			emit claudeResposta(false, QStringLiteral("A Anthropic respondeu com erro %1. Tente de novo em alguns minutos.").arg(http));
+	});
+}
+
+void IncipitEdicao::desconectarClaude()
+{
+	QSettings().remove(QStringLiteral("edicao/claudeChaveCofre"));
+	registrar(QStringLiteral("claude: chave apagada"));
+	emit claudeMudou();
 }
