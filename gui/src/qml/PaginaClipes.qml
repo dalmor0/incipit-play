@@ -1,8 +1,9 @@
 // Aba Clipes: o atalho que guarda os últimos segundos, a edição automática (ClipesEdicao) e a biblioteca.
 // Cada clipe tem "Mandar pra edição": abre a caixa do pedido (EdicaoPedido) e o vídeo sai pronto pra postar.
 // Clipe automático: o Play salva sozinho os momentos fortes (som do jogo e, se a pessoa quiser, o microfone).
-// Edita Como Eu: todo clipe salvo aparece lá pra escolher. A pessoa marca os que vão pra edição e abre, ou liga a
-// edição automática (cada clipe salvo entra numa fila e sai editado sozinho).
+// Edita Como Eu (app à parte, contrato em EDICAO/EDITA-COMO-EU/CONTRATO-PLAY.md): a pessoa marca os clipes e manda,
+// ou liga "Mandar todo clipe novo" (o ClipRecorder manda sozinho ao salvar). Sem o Edita no PC, o pedido fica guardado
+// no Play e vai quando ele aparecer (o IncipitHub tenta a cada 15 s).
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
@@ -48,28 +49,54 @@ InPagina {
     }
     function recarregar() { lista = Clips.library(); }
 
-    // edição automática: fila dos clipes salvos, um por vez
-    property var filaEdicao: []
-    function entrarNaFila(caminho) {
-        if (!cfg.guardado.edAuto || !caminho) return;
-        filaEdicao = filaEdicao.concat([caminho]);
+    // Edita Como Eu (app à parte): instalado? aberto? A pasta combinada é a verdade; a porta só diz se está aberto.
+    property var edita: Clips.edita()
+    property bool editaAberto: false
+    property string editaAviso: ""
+    property bool editaAvisoBom: true
+    function olharEdita() {
+        edita = Clips.edita();
+        if (!edita.instalado) { editaAberto = false; return; }
+        const x = new XMLHttpRequest();
+        x.onreadystatechange = function () { if (x.readyState === XMLHttpRequest.DONE) cl.editaAberto = x.status === 200; };
+        x.open("GET", edita.url + "api/estado");
+        x.timeout = 1500;
+        x.send();
     }
+    Component.onCompleted: olharEdita()
+    Timer { interval: 5000; repeat: true; running: cl.visible; onTriggered: cl.olharEdita() }
+    function mandarMarcados() {
+        const lista = Object.keys(marcados).map(k => marcados[k]).sort((a, b) => a.criado - b.criado);
+        let foram = 0, guardados = 0, fora = 0;
+        for (const c of lista) {
+            const r = Clips.mandarProEdita(c.caminho, "", false);
+            if (r === "enviado") foram++; else if (r === "guardado") guardados++; else fora++;
+        }
+        marcados = ({});
+        olharEdita();
+        const n = foram + guardados;
+        if (guardados > 0)
+            editarAviso(n === 1 ? root.t("O Edita Como Eu não está neste PC. O clipe ficou guardado e vai sozinho quando ele estiver.")
+                                : root.t("O Edita Como Eu não está neste PC. Os %1 clipes ficaram guardados e vão sozinhos quando ele estiver.").arg(n), false);
+        else if (foram > 0 && !editaAberto)
+            editarAviso(foram === 1 ? root.t("1 clipe na caixa do Edita Como Eu. Ele está fechado: o clipe aparece quando você abrir.")
+                                    : root.t("%1 clipes na caixa do Edita Como Eu. Ele está fechado: aparecem quando você abrir.").arg(foram), false);
+        else if (foram > 0)
+            editarAviso(foram === 1 ? root.t("1 clipe foi pro Edita Como Eu.") : root.t("%1 clipes foram pro Edita Como Eu.").arg(foram), true);
+        if (fora > 0)
+            editarAviso(root.t("Só dá pra mandar clipe que está na pasta de clipes do Play."), false);
+    }
+    function editarAviso(t, bom) { editaAviso = t; editaAvisoBom = bom; }
     Connections {
         target: Clips
-        function onClipSaved(path, title, seconds) { cl.entrarNaFila(path); }
-        function onAutoClipSaved(path, score) { cl.entrarNaFila(path); }
-    }
-    Timer {
-        interval: 4000
-        repeat: true
-        running: cl.filaEdicao.length > 0
-        onTriggered: {
-            if (cl.montando || !(Edicao.estado === "livre" || Edicao.estado === "pronto")) return;
-            const c = cl.filaEdicao[0];
-            cl.filaEdicao = cl.filaEdicao.slice(1);
-            const est = cl.cfg.guardado.edEstilo;
-            Edicao.editar(c, { pedido: "", layout: cl.cfg.guardado.edLayout, estilo: est === "nenhuma" ? "" : est,
-                               semLegenda: est === "nenhuma", camera: cl.cfg.camera, musica: cl.cfg.guardado.edMusica });
+        function onEditaMudou(path, estado) {
+            if (estado === "erro") { cl.editarAviso(root.t("Um clipe não chegou no Edita Como Eu (disco cheio ou pasta sem permissão). O clipe continua aqui."), false); return; }
+            if (!cl.cfg.guardado.editaAuto) return;
+            const hora = Qt.formatTime(new Date(), "HH:mm");
+            if (estado === "guardado") cl.editarAviso(root.t("O Edita Como Eu não está neste PC. Os clipes novos ficam guardados e vão sozinhos quando ele estiver."), false);
+            else if (estado === "enviado") cl.editarAviso(cl.editaAberto ? root.t("Último clipe foi pro Edita Como Eu às %1.").arg(hora)
+                                                                        : root.t("Último clipe foi pra caixa do Edita Como Eu às %1. Ele está fechado: aparece quando você abrir.").arg(hora), cl.editaAberto);
+            else if (estado === "erro") cl.editarAviso(root.t("Um clipe não chegou no Edita Como Eu (disco cheio ou pasta sem permissão). O clipe continua aqui."), false);
         }
     }
     function avisar(t, bom) { aviso = t; avisoBom = bom; }
@@ -217,24 +244,6 @@ InPagina {
                 InTexto { Layout.fillWidth: true; tipo: "pequeno"; text: root.t("Grito e risada contam como momento forte. O Play só mede o volume enquanto você joga; nada é gravado nem sai do PC.") }
             }
 
-            InTexto { text: root.t("Edição dos clipes"); font.weight: Font.DemiBold; Layout.preferredWidth: 180; Layout.alignment: Qt.AlignVCenter; Layout.topMargin: 16 }
-            Flow {
-                Layout.fillWidth: true
-                Layout.topMargin: 16
-                spacing: 12
-                InOpcao { texto: root.t("Eu escolho quais vão"); marcada: !cl.cfg.guardado.edAuto; onClicked: cl.cfg.guardado.edAuto = false }
-                InOpcao { texto: root.t("Todo clipe salvo vai sozinho"); marcada: cl.cfg.guardado.edAuto; onClicked: cl.cfg.guardado.edAuto = true }
-            }
-            Item { visible: cl.cfg.guardado.edAuto; Layout.preferredWidth: 1; Layout.preferredHeight: 1 }
-            InTexto {
-                visible: cl.cfg.guardado.edAuto
-                Layout.fillWidth: true
-                Layout.topMargin: -8
-                tipo: "pequeno"
-                text: root.t("Cada clipe sai na vertical, com legenda, na pasta Editados. Um por vez, depois que o jogo fecha.")
-                      + (cl.filaEdicao.length > 0 ? " " + root.t("%1 na fila agora.").arg(cl.filaEdicao.length) : "")
-            }
-
             InTexto { text: root.t("Atalho"); font.weight: Font.DemiBold; Layout.preferredWidth: 180; Layout.alignment: Qt.AlignVCenter; Layout.topMargin: 16 }
             InEscolha {
                 Layout.topMargin: 16
@@ -317,8 +326,7 @@ InPagina {
     // ------------------------------------------------------------ montar um vídeo com vários clipes + filtro
     InCartao {
         Layout.topMargin: 12
-        visible: !cl.montando && cl.total > 0
-        marcado: cl.nMarcados > 0
+        visible: !cl.montando
         RowLayout {
             Layout.fillWidth: true
             spacing: 16
@@ -330,12 +338,52 @@ InPagina {
                 InTexto {
                     Layout.fillWidth: true
                     tipo: "apoio"
-                    text: cl.nMarcados === 0 ? root.t("Todo clipe salvo aparece lá pra escolher. Marque os clipes abaixo e mande, ou abra e escolha lá dentro.")
-                        : cl.nMarcados === 1 ? root.t("1 clipe marcado.") : root.t("%1 clipes marcados.").arg(cl.nMarcados)
+                    text: cl.cfg.guardado.editaAuto ? root.t("Todo clipe novo vai sozinho pra bandeja do Edita Como Eu.")
+                        : root.t("Marque os clipes abaixo e mande. Eles aparecem no Edita Como Eu pra você escolher.")
                 }
             }
-            InBotao { visible: cl.nMarcados > 0; tipo: "quieto"; text: root.t("Desmarcar"); onClicked: cl.marcados = ({}) }
-            InBotao { tipo: "forte"; icone: "video"; text: cl.nMarcados > 0 ? root.t("Mandar pro Edita Como Eu") : root.t("Abrir o Edita Como Eu"); onClicked: cl.abrirMontagem() }
+            InBotao {
+                icone: "externo"
+                text: root.t("Abrir o Edita Como Eu")
+                // sem o Edita no PC, abre a montagem que mora dentro do Play
+                onClicked: { if (!Clips.abrirEdita()) cl.abrirMontagem(); }
+            }
+        }
+        Rectangle { Layout.fillWidth: true; height: 1; color: root.tema.linha }
+        InChave {
+            Layout.fillWidth: true
+            texto: root.t("Mandar todo clipe novo pro Edita Como Eu")
+            apoio: root.t("Em teste. Mais prático, um pouco menos preciso: com o Edita em “Gerar sozinho”, cada clipe já sai editado.")
+            ligada: cl.cfg.guardado.editaAuto
+            onClicked: { cl.cfg.guardado.editaAuto = !cl.cfg.guardado.editaAuto; cl.editarAviso("", true); if (cl.cfg.guardado.editaAuto) cl.marcados = ({}); }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: !cl.cfg.guardado.editaAuto
+            spacing: 12
+            InTexto {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Number.POSITIVE_INFINITY   // o texto estica e os botões ficam na borda
+                tipo: "apoio"
+                text: cl.total === 0 ? root.t("Os clipes que você salvar aparecem abaixo pra marcar.")
+                    : cl.nMarcados === 0 ? root.t("Nenhum clipe marcado") : cl.nMarcados === 1 ? root.t("1 clipe marcado") : root.t("%1 clipes marcados").arg(cl.nMarcados)
+            }
+            InBotao { visible: cl.nMarcados > 0; text: root.t("Desmarcar"); onClicked: cl.marcados = ({}) }
+            InBotao { tipo: "forte"; icone: "seta"; enabled: cl.nMarcados > 0; opacity: enabled ? 1 : 0.45; text: root.t("Mandar os marcados"); onClicked: cl.mandarMarcados() }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: cl.editaAviso !== "" || (cl.edita.pendentes > 0 && !cl.edita.instalado)
+            spacing: 8
+            InIcone { nome: cl.editaAvisoBom && cl.editaAviso !== "" ? "check" : "info"; tamanho: 16; cor: cl.editaAvisoBom && cl.editaAviso !== "" ? root.tema.ok : root.tema.quente; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2 }
+            InTexto {
+                Layout.fillWidth: true
+                tipo: "pequeno"
+                color: cl.editaAvisoBom && cl.editaAviso !== "" ? root.tema.ok : root.tema.quente
+                text: cl.editaAviso !== "" ? cl.editaAviso
+                    : cl.edita.pendentes === 1 ? root.t("O Edita Como Eu não está neste PC. 1 clipe guardado vai sozinho quando ele estiver.")
+                    : root.t("O Edita Como Eu não está neste PC. %1 clipes guardados vão sozinhos quando ele estiver.").arg(cl.edita.pendentes)
+            }
         }
     }
 
@@ -391,7 +439,7 @@ InPagina {
                 }
                 InTexto { tipo: "pequeno"; Layout.alignment: Qt.AlignBaseline; lineHeight: 1.0; lineHeightMode: Text.ProportionalHeight; wrapMode: Text.NoWrap; text: (sessao.filtrados.length === 1 ? root.t("1 clipe") : root.t("%1 clipes").arg(sessao.filtrados.length)) }
                 Item { Layout.fillWidth: true }
-                InBotao { tipo: "quieto"; text: sessao.todosMarcados ? root.t("Desmarcar todos") : root.t("Marcar todos"); onClicked: cl.marcarTodos(sessao.filtrados, !sessao.todosMarcados) }
+                InBotao { visible: !cl.cfg.guardado.editaAuto; tipo: "quieto"; text: sessao.todosMarcados ? root.t("Desmarcar todos") : root.t("Marcar todos"); onClicked: cl.marcarTodos(sessao.filtrados, !sessao.todosMarcados) }
                 InBotao { tipo: "quieto"; text: root.t("Abrir pasta"); icone: "externo"; onClicked: Edicao.abrirPasta(sessao.modelData.pasta) }
             }
 
@@ -454,20 +502,37 @@ InPagina {
                                         text: item.modelData.origem === "auto" ? root.t("automático") : item.modelData.origem === "atalho" ? root.t("no atalho")
                                             : item.modelData.origem === "botao" ? root.t("no botão") : item.modelData.origem === "placa" ? root.t("da placa") : ""
                                     }
+                                    // já foi? "No Edita Como Eu" (está na caixa dele) ou "Guardado pro Edita" (Edita não está no PC)
+                                    Row {
+                                        visible: item.modelData.edita === "enviado" || item.modelData.edita === "guardado"
+                                        spacing: 6
+                                        Layout.alignment: Qt.AlignVCenter
+                                        InIcone { nome: item.modelData.edita === "enviado" ? "check" : "info"; tamanho: 14; cor: item.modelData.edita === "enviado" ? root.tema.ok : root.tema.quente; anchors.verticalCenter: parent.verticalCenter }
+                                        InTexto {
+                                            tipo: "pequeno"; wrapMode: Text.NoWrap
+                                            color: item.modelData.edita === "enviado" ? root.tema.ok : root.tema.quente
+                                            text: item.modelData.edita === "enviado" ? root.t("No Edita Como Eu") : root.t("Guardado pro Edita")
+                                        }
+                                    }
                                 }
                                 InTexto { tipo: "pequeno"; font.family: root.tema.mono; font.pixelSize: 13; text: root.numero(item.modelData.tamanhoMb) + " MB" }
-                                InOpcao {
+                                RowLayout {
                                     Layout.topMargin: 6
-                                    caixa: true
-                                    texto: root.t("Marcar pra montagem")
-                                    marcada: item.marcado
-                                    onClicked: cl.marcar(item.modelData)
+                                    Layout.fillWidth: true
+                                    visible: !cl.cfg.guardado.editaAuto
+                                    spacing: 8
+                                    InOpcao {
+                                        caixa: true
+                                        texto: root.t("Marcar pro Edita")
+                                        marcada: item.marcado
+                                        onClicked: cl.marcar(item.modelData)
+                                    }
                                 }
                                 RowLayout {
                                     Layout.topMargin: 4
                                     spacing: 8
                                     InBotao {
-                                        text: root.t("Mandar pra edição")
+                                        text: root.t("Editar no Play")
                                         icone: "video"
                                         onClicked: cl.abrirPedido(item.modelData)
                                     }

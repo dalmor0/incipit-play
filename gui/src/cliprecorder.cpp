@@ -1082,11 +1082,36 @@ static QString RegistroEdita()
 	return QStringLiteral("HKEY_CURRENT_USER\\Software\\Incipit\\") + (teste.isEmpty() ? QStringLiteral("Edita Como Eu") : teste);
 }
 
+// o caminho de verdade, como o Windows abre: resolve link simbólico E junção (o canonicalFilePath do Qt não resolve
+// junção; no ataque de 30/11 uma junção dentro da pasta de clipes apontando pra fora passava)
+static QString CaminhoReal(const QString &p)
+{
+#ifdef Q_OS_WIN
+	HANDLE h = CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(p).utf16()), 0,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+	if(h == INVALID_HANDLE_VALUE)
+		return QString();
+	wchar_t buf[4096];
+	const DWORD n = GetFinalPathNameByHandleW(h, buf, 4096, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+	CloseHandle(h);
+	if(n == 0 || n >= 4096)
+		return QString();
+	QString r = QString::fromWCharArray(buf, int(n));
+	if(r.startsWith(QStringLiteral("\\\\?\\UNC\\")))
+		r = QStringLiteral("\\\\") + r.mid(8);
+	else if(r.startsWith(QStringLiteral("\\\\?\\")))
+		r = r.mid(4);
+	return QDir::fromNativeSeparators(r);
+#else
+	return QFileInfo(p).canonicalFilePath();
+#endif
+}
+
 static bool DentroDaPasta(const QString &arquivo, const QString &pasta)
 {
-	// canônico: link simbólico, junção ou ".." que aponta pra fora sai da raiz e é recusado
-	const QString raiz = QDir(pasta).canonicalPath();
-	const QString alvo = QFileInfo(arquivo).canonicalFilePath();
+	// link simbólico, junção ou ".." que aponta pra fora sai da raiz e é recusado
+	const QString raiz = CaminhoReal(pasta);
+	const QString alvo = CaminhoReal(arquivo);
 	return !raiz.isEmpty() && !alvo.isEmpty() && alvo.startsWith(raiz + QLatin1Char('/'), Qt::CaseInsensitive);
 }
 
@@ -1178,7 +1203,7 @@ QString ClipRecorder::mandarProEdita(const QString &path, const QString &pedido,
 	// só um .mp4 que mora dentro da pasta de clipes do Play
 	if(!fi.exists() || !fi.isFile() || fi.suffix().compare(QStringLiteral("mp4"), Qt::CaseInsensitive) != 0 || !DentroDaPasta(path, clips_dir))
 		return QStringLiteral("fora");
-	const QString canon = fi.canonicalFilePath();
+	const QString canon = CaminhoReal(path);
 	const QVariantMap e = edita();
 	if(e.value(QStringLiteral("instalado")).toBool())
 		return entregarProEdita(canon, pedido, automatico, e.value(QStringLiteral("entrada")).toString());
@@ -1218,7 +1243,7 @@ int ClipRecorder::entregarPendentes()
 		// o clipe pode ter ido pra Lixeira ou a pasta de clipes ter mudado: confere de novo
 		if(QFileInfo(p).isFile() && DentroDaPasta(p, clips_dir))
 		{
-			entregarProEdita(QFileInfo(p).canonicalFilePath(), m.value(QStringLiteral("pedido")).toString(),
+			entregarProEdita(CaminhoReal(p), m.value(QStringLiteral("pedido")).toString(),
 				m.value(QStringLiteral("automatico")).toBool(), e.value(QStringLiteral("entrada")).toString());
 			n++;
 		}

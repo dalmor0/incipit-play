@@ -25,8 +25,8 @@ QtObject {
         property int autoSegundos: 30
         property int autoSensibilidade: 1   // 0 baixa, 1 média, 2 alta
         property bool autoMic: false
-        // Edita Como Eu: cada clipe salvo já vai pra edição sozinho (fila, um por vez, espera o jogo fechar)
-        property bool edAuto: false
+        // "Mandar todo clipe novo pro Edita Como Eu": quem manda é o ClipRecorder (lê clipes/editaAuto ao salvar)
+        property bool editaAuto: false
     }
     readonly property bool ligado: guardado.ligado
     readonly property int segundos: guardado.segundos
