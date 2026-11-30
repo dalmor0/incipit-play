@@ -79,8 +79,8 @@ InPagina {
             editarAviso(n === 1 ? root.t("O Edita Como Eu não está neste PC. O clipe ficou guardado e vai sozinho quando ele estiver.")
                                 : root.t("O Edita Como Eu não está neste PC. Os %1 clipes ficaram guardados e vão sozinhos quando ele estiver.").arg(n), false);
         else if (foram > 0 && !editaAberto)
-            editarAviso(foram === 1 ? root.t("1 clipe na caixa do Edita Como Eu. Ele está fechado: o clipe aparece quando você abrir.")
-                                    : root.t("%1 clipes na caixa do Edita Como Eu. Ele está fechado: aparecem quando você abrir.").arg(foram), false);
+            editarAviso(foram === 1 ? root.t("1 clipe na caixa do Edita Como Eu. Ele está fechado: o clipe aparece quando você clicar em Abrir o Edita Como Eu.")
+                                    : root.t("%1 clipes na caixa do Edita Como Eu. Ele está fechado: aparecem quando você clicar em Abrir o Edita Como Eu.").arg(foram), false);
         else if (foram > 0)
             editarAviso(foram === 1 ? root.t("1 clipe foi pro Edita Como Eu.") : root.t("%1 clipes foram pro Edita Como Eu.").arg(foram), true);
         if (fora > 0)
@@ -95,7 +95,7 @@ InPagina {
             const hora = Qt.formatTime(new Date(), "HH:mm");
             if (estado === "guardado") cl.editarAviso(root.t("O Edita Como Eu não está neste PC. Os clipes novos ficam guardados e vão sozinhos quando ele estiver."), false);
             else if (estado === "enviado") cl.editarAviso(cl.editaAberto ? root.t("Último clipe foi pro Edita Como Eu às %1.").arg(hora)
-                                                                        : root.t("Último clipe foi pra caixa do Edita Como Eu às %1. Ele está fechado: aparece quando você abrir.").arg(hora), cl.editaAberto);
+                                                                        : root.t("Último clipe foi pra caixa do Edita Como Eu às %1. Ele está fechado: aparece quando você clicar em Abrir o Edita Como Eu.").arg(hora), cl.editaAberto);
             else if (estado === "erro") cl.editarAviso(root.t("Um clipe não chegou no Edita Como Eu (disco cheio ou pasta sem permissão). O clipe continua aqui."), false);
         }
     }
@@ -325,7 +325,7 @@ InPagina {
 
     // ------------------------------------------------------------ montar um vídeo com vários clipes + filtro
     InCartao {
-        Layout.topMargin: 12
+        Layout.topMargin: 32
         visible: !cl.montando
         RowLayout {
             Layout.fillWidth: true
@@ -369,15 +369,17 @@ InPagina {
                     : cl.nMarcados === 0 ? root.t("Nenhum clipe marcado") : cl.nMarcados === 1 ? root.t("1 clipe marcado") : root.t("%1 clipes marcados").arg(cl.nMarcados)
             }
             InBotao { visible: cl.nMarcados > 0; text: root.t("Desmarcar"); onClicked: cl.marcados = ({}) }
-            InBotao { tipo: "forte"; icone: "seta"; enabled: cl.nMarcados > 0; opacity: enabled ? 1 : 0.45; text: root.t("Mandar os marcados"); onClicked: cl.mandarMarcados() }
+            InBotao { tipo: "forte"; icone: "enviar"; enabled: cl.nMarcados > 0; opacity: enabled ? 1 : 0.45; text: root.t("Mandar os marcados"); onClicked: cl.mandarMarcados() }
         }
         RowLayout {
             Layout.fillWidth: true
             visible: cl.editaAviso !== "" || (cl.edita.pendentes > 0 && !cl.edita.instalado)
             spacing: 8
-            InIcone { nome: cl.editaAvisoBom && cl.editaAviso !== "" ? "check" : "info"; tamanho: 16; cor: cl.editaAvisoBom && cl.editaAviso !== "" ? root.tema.ok : root.tema.quente; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2 }
+            InIcone { nome: cl.editaAvisoBom && cl.editaAviso !== "" ? "check" : "info"; tamanho: 16; cor: cl.editaAvisoBom && cl.editaAviso !== "" ? root.tema.ok : root.tema.quente; Layout.alignment: Qt.AlignVCenter }
             InTexto {
                 Layout.fillWidth: true
+                Layout.maximumWidth: Number.POSITIVE_INFINITY   // o aviso estica e o "Abrir agora" fica na borda
+                Layout.alignment: Qt.AlignVCenter
                 tipo: "pequeno"
                 color: cl.editaAvisoBom && cl.editaAviso !== "" ? root.tema.ok : root.tema.quente
                 text: cl.editaAviso !== "" ? cl.editaAviso
@@ -439,8 +441,8 @@ InPagina {
                 }
                 InTexto { tipo: "pequeno"; Layout.alignment: Qt.AlignBaseline; lineHeight: 1.0; lineHeightMode: Text.ProportionalHeight; wrapMode: Text.NoWrap; text: (sessao.filtrados.length === 1 ? root.t("1 clipe") : root.t("%1 clipes").arg(sessao.filtrados.length)) }
                 Item { Layout.fillWidth: true }
-                InBotao { visible: !cl.cfg.guardado.editaAuto; tipo: "quieto"; text: sessao.todosMarcados ? root.t("Desmarcar todos") : root.t("Marcar todos"); onClicked: cl.marcarTodos(sessao.filtrados, !sessao.todosMarcados) }
-                InBotao { tipo: "quieto"; text: root.t("Abrir pasta"); icone: "externo"; onClicked: Edicao.abrirPasta(sessao.modelData.pasta) }
+                InBotao { visible: !cl.cfg.guardado.editaAuto; text: sessao.todosMarcados ? root.t("Desmarcar todos") : root.t("Marcar todos"); onClicked: cl.marcarTodos(sessao.filtrados, !sessao.todosMarcados) }
+                InBotao { text: root.t("Abrir pasta"); icone: "externo"; onClicked: Edicao.abrirPasta(sessao.modelData.pasta) }
             }
 
             GridLayout {
@@ -507,7 +509,7 @@ InPagina {
                                         visible: item.modelData.edita === "enviado" || item.modelData.edita === "guardado"
                                         spacing: 6
                                         Layout.alignment: Qt.AlignVCenter
-                                        InIcone { nome: item.modelData.edita === "enviado" ? "check" : "info"; tamanho: 14; cor: item.modelData.edita === "enviado" ? root.tema.ok : root.tema.quente; anchors.verticalCenter: parent.verticalCenter }
+                                        InIcone { nome: item.modelData.edita === "enviado" ? "check" : "relogio"; tamanho: 14; cor: item.modelData.edita === "enviado" ? root.tema.ok : root.tema.quente; anchors.verticalCenter: parent.verticalCenter }
                                         InTexto {
                                             tipo: "pequeno"; wrapMode: Text.NoWrap
                                             color: item.modelData.edita === "enviado" ? root.tema.ok : root.tema.quente
