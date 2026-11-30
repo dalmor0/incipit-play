@@ -184,7 +184,7 @@ InPagina {
                     Layout.fillWidth: true
                     Layout.maximumWidth: Number.POSITIVE_INFINITY
                     spacing: 4
-                    InTexto { tipo: "titulo"; text: root.t("Edita Como Eu") }
+                    InTexto { tipo: "titulo"; text: root.t("Claude (Anthropic)") }
                     RowLayout {
                         visible: Edicao.claudeConectado
                         spacing: 8

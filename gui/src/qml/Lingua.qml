@@ -625,6 +625,10 @@ QtObject {
         "Gerando...": "Generating...",
         "No Edita Como Eu, o Claude da sua conta escolhe os trechos pela fala, pelos lances e pelo seu roteiro. O uso sai da sua conta na Anthropic.": "In Edita Como Eu, Claude on your account picks the parts by speech, plays and your script. Usage is billed to your Anthropic account.",
         "Funciona com o Claude da sua conta: cole a sua chave de API da Anthropic e o Edita Como Eu passa a escolher os trechos pela fala, pelos lances e pelo seu roteiro. O uso sai da sua conta, não da Incipit.": "Works with Claude on your account: paste your Anthropic API key and Edita Como Eu picks the parts by speech, plays and your script. Usage is billed to your account, not Incipit's.",
-        "Tirar a chave da Anthropic deste PC? O Edita Como Eu volta a escolher os trechos sozinho, sem o Claude.": "Remove the Anthropic key from this PC? Edita Como Eu goes back to picking parts by itself, without Claude."
+        "Tirar a chave da Anthropic deste PC? O Edita Como Eu volta a escolher os trechos sozinho, sem o Claude.": "Remove the Anthropic key from this PC? Edita Como Eu goes back to picking parts by itself, without Claude.",
+        "Mostrar": "Show",
+        "Edição de um clipe": "Edit one clip",
+        "Claude (Anthropic)": "Claude (Anthropic)",
+        "Todo clipe salvo aparece lá pra escolher. Marque os clipes abaixo e mande, ou abra e escolha lá dentro.": "Every saved clip shows up there to choose. Mark the clips below and send them, or open it and choose inside."
     })
 }

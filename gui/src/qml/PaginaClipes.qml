@@ -186,6 +186,7 @@ InPagina {
             InTexto {
                 visible: cl.cfg.guardado.autoLigado
                 Layout.fillWidth: true
+                Layout.topMargin: -8
                 tipo: "pequeno"
                 text: root.t("Em teste. O Play escolhe pela explosão de som, então acerta mais em jogo do que em live de conversa. No máximo 10 por hora, e o atalho continua valendo.")
             }
@@ -216,9 +217,10 @@ InPagina {
                 InTexto { Layout.fillWidth: true; tipo: "pequeno"; text: root.t("Grito e risada contam como momento forte. O Play só mede o volume enquanto você joga; nada é gravado nem sai do PC.") }
             }
 
-            InTexto { text: root.t("Edição dos clipes"); font.weight: Font.DemiBold; Layout.preferredWidth: 180; Layout.alignment: Qt.AlignVCenter }
+            InTexto { text: root.t("Edição dos clipes"); font.weight: Font.DemiBold; Layout.preferredWidth: 180; Layout.alignment: Qt.AlignVCenter; Layout.topMargin: 16 }
             Flow {
                 Layout.fillWidth: true
+                Layout.topMargin: 16
                 spacing: 12
                 InOpcao { texto: root.t("Eu escolho quais vão"); marcada: !cl.cfg.guardado.edAuto; onClicked: cl.cfg.guardado.edAuto = false }
                 InOpcao { texto: root.t("Todo clipe salvo vai sozinho"); marcada: cl.cfg.guardado.edAuto; onClicked: cl.cfg.guardado.edAuto = true }
@@ -227,13 +229,15 @@ InPagina {
             InTexto {
                 visible: cl.cfg.guardado.edAuto
                 Layout.fillWidth: true
+                Layout.topMargin: -8
                 tipo: "pequeno"
                 text: root.t("Cada clipe sai na vertical, com legenda, na pasta Editados. Um por vez, depois que o jogo fecha.")
                       + (cl.filaEdicao.length > 0 ? " " + root.t("%1 na fila agora.").arg(cl.filaEdicao.length) : "")
             }
 
-            InTexto { text: root.t("Atalho"); font.weight: Font.DemiBold; Layout.preferredWidth: 180; Layout.alignment: Qt.AlignVCenter }
+            InTexto { text: root.t("Atalho"); font.weight: Font.DemiBold; Layout.preferredWidth: 180; Layout.alignment: Qt.AlignVCenter; Layout.topMargin: 16 }
             InEscolha {
+                Layout.topMargin: 16
                 Layout.preferredWidth: 320
                 model: cl.cfg.atalhos
                 currentIndex: Math.max(0, cl.cfg.atalhos.indexOf(cl.cfg.atalho))
@@ -326,20 +330,26 @@ InPagina {
                 InTexto {
                     Layout.fillWidth: true
                     tipo: "apoio"
-                    text: cl.nMarcados === 0 ? root.t("Todo clipe salvo aparece lá pra escolher. Marque aqui os que vão pra edição, ou abra e escolha lá dentro.")
+                    text: cl.nMarcados === 0 ? root.t("Todo clipe salvo aparece lá pra escolher. Marque os clipes abaixo e mande, ou abra e escolha lá dentro.")
                         : cl.nMarcados === 1 ? root.t("1 clipe marcado.") : root.t("%1 clipes marcados.").arg(cl.nMarcados)
                 }
             }
             InBotao { visible: cl.nMarcados > 0; tipo: "quieto"; text: root.t("Desmarcar"); onClicked: cl.marcados = ({}) }
             InBotao { tipo: "forte"; icone: "video"; text: cl.nMarcados > 0 ? root.t("Mandar pro Edita Como Eu") : root.t("Abrir o Edita Como Eu"); onClicked: cl.abrirMontagem() }
         }
-        Flow {
-            Layout.fillWidth: true
-            spacing: 12
-            InOpcao { texto: root.t("Todos"); marcada: cl.filtro === "todos"; onClicked: cl.filtro = "todos" }
-            InOpcao { texto: root.t("Automáticos"); marcada: cl.filtro === "auto"; onClicked: cl.filtro = "auto" }
-            InOpcao { texto: root.t("Salvos por você"); marcada: cl.filtro === "voce"; onClicked: cl.filtro = "voce" }
-        }
+    }
+
+    // filtro da grade de clipes (fora do cartão do Edita Como Eu: ele filtra a lista, não escolhe o que vai pra edição)
+    RowLayout {
+        visible: !cl.montando && cl.total > 0
+        Layout.fillWidth: true
+        Layout.topMargin: 24
+        spacing: 12
+        InTexto { tipo: "rotulo"; text: root.t("Mostrar"); Layout.alignment: Qt.AlignVCenter }
+        InOpcao { texto: root.t("Todos"); marcada: cl.filtro === "todos"; onClicked: cl.filtro = "todos" }
+        InOpcao { texto: root.t("Automáticos"); marcada: cl.filtro === "auto"; onClicked: cl.filtro = "auto" }
+        InOpcao { texto: root.t("Salvos por você"); marcada: cl.filtro === "voce"; onClicked: cl.filtro = "voce" }
+        Item { Layout.fillWidth: true }
     }
 
     InCartao {

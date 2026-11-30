@@ -94,7 +94,7 @@ ColumnLayout {
         Edicao.sugerirEdicao({ clipes: lista(), pedido: pedido, roteiro: roteiro, formato: formato,
                                anteriores: comMudancas ? trechos.map(t => ({ clipe: t.clipe, inicio: t.inicio, fim: t.fim, entra: t.entra, nota: notas[chaveTrecho(t)] || "" })) : [] });
     }
-    function gerarAutomatico() { automatico = true; sugerir(false); }
+    function gerarAutomatico() { automatico = true; sugerir(nNotas > 0 && Edicao.claudeConectado); }
     function gerar() { Edicao.montar(entram, formato, nome.text.trim() !== "" ? nome.text : "Edita Como Eu"); }
     function aplicarSugestao(r) {
         const base = {};
@@ -139,6 +139,7 @@ ColumnLayout {
         spacing: 12
         ColumnLayout {
             Layout.fillWidth: true
+            Layout.maximumWidth: Number.POSITIVE_INFINITY
             spacing: 2
             InTexto { tipo: "secao"; text: "Edita Como Eu" }
             InTexto {
@@ -189,14 +190,16 @@ ColumnLayout {
         ColumnLayout {
             visible: mt.escolhendoClipes
             Layout.fillWidth: true
-            spacing: 8
+            Layout.topMargin: 4
+            Layout.bottomMargin: 16
+            spacing: 20
             Repeater {
                 model: mt.escolhendoClipes ? mt.biblioteca.slice(0, 6) : []
                 delegate: ColumnLayout {
                     id: ses
                     required property var modelData
                     Layout.fillWidth: true
-                    spacing: 6
+                    spacing: 8
                     visible: (ses.modelData.clipes || []).length > 0
                     InTexto { tipo: "rotulo"; text: mt.nomeSessao(ses.modelData.nome) }
                     Flow {
@@ -389,38 +392,46 @@ ColumnLayout {
     }
 
     // ------------------------------------------------------------ trechos
-    RowLayout {
-        Layout.fillWidth: true
+    InCartao {
         Layout.topMargin: 8
-        spacing: 12
-        ColumnLayout {
+        RowLayout {
             Layout.fillWidth: true
-            spacing: 2
-            InTexto { tipo: "titulo"; text: root.t("2. Opções pra aprovar, na ordem do vídeo") }
-            InTexto {
+            spacing: 12
+            ColumnLayout {
                 Layout.fillWidth: true
-                tipo: "pequeno"
-                text: mt.quem === "claude" ? root.t("Trechos escolhidos pelo Claude da sua conta.") + (mt.explicacao !== "" ? " " + mt.explicacao : "")
-                    : mt.quem === "local" ? root.t("Trechos escolhidos pelo Play.")
-                    : root.t("Por enquanto cada vídeo entra inteiro. Pesquise as opções pra receber os trechos.")
+                Layout.maximumWidth: Number.POSITIVE_INFINITY
+                spacing: 2
+                InTexto { tipo: "titulo"; text: root.t("2. Opções pra aprovar, na ordem do vídeo") }
+                InTexto {
+                    Layout.fillWidth: true
+                    tipo: "apoio"
+                    text: mt.quem === "claude" ? root.t("Trechos escolhidos pelo Claude da sua conta.") + (mt.explicacao !== "" ? " " + mt.explicacao : "")
+                        : mt.quem === "local" ? root.t("Trechos escolhidos pelo Play.")
+                        : root.t("Por enquanto cada vídeo entra inteiro. Pesquise as opções pra receber os trechos.")
+                }
+            }
+            InBotao {
+                visible: mt.nNotas > 0 && Edicao.claudeConectado
+                tipo: "forte"
+                enabled: !mt.rodando && !mt.ocupadaPorOutra
+                text: mt.nNotas === 1 ? root.t("Refazer com 1 mudança") : root.t("Refazer com %1 mudanças").arg(mt.nNotas)
+                onClicked: mt.sugerir(true)
             }
         }
-        InBotao {
-            visible: mt.nNotas > 0
-            tipo: "forte"
-            enabled: !mt.rodando && !mt.ocupadaPorOutra && Edicao.claudeConectado
-            text: mt.nNotas === 1 ? root.t("Refazer com 1 mudança") : root.t("Refazer com %1 mudanças").arg(mt.nNotas)
-            onClicked: mt.sugerir(true)
+        // sem o Claude, o pedido escrito não tem quem leia: diz isso com calma e põe o botão que resolve
+        RowLayout {
+            visible: mt.nNotas > 0 && !Edicao.claudeConectado
+            Layout.fillWidth: true
+            spacing: 12
+            InTexto {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Number.POSITIVE_INFINITY
+                tipo: "pequeno"
+                text: root.t("Pedido de mudança escrito precisa do Claude da sua conta. Sem ele, ajuste o começo e o fim na mão.")
+            }
+            InBotao { icone: "chave"; text: root.t("Conectar o Claude"); onClicked: root.irParaConfig("contas") }
         }
     }
-    InTexto {
-        Layout.fillWidth: true
-        visible: mt.nNotas > 0 && !Edicao.claudeConectado
-        tipo: "pequeno"
-        color: root.tema.alerta
-        text: root.t("Pedido de mudança escrito precisa do Claude da sua conta. Sem ele, ajuste o começo e o fim na mão.")
-    }
-
     Repeater {
         model: mt.trechos
         delegate: Rectangle {
@@ -428,14 +439,14 @@ ColumnLayout {
             required property var modelData
             required property int index
             Layout.fillWidth: true
-            implicitHeight: conteudo.implicitHeight + 32
+            implicitHeight: conteudo.implicitHeight + 48
             color: root.tema.sup
             opacity: modelData.entra ? 1.0 : 0.62
             readonly property bool estreito: mt.largura < 980
 
             GridLayout {
                 id: conteudo
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 16 }
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 24 }
                 columns: linha.estreito ? 2 : 4
                 columnSpacing: 16
                 rowSpacing: 12
@@ -449,9 +460,9 @@ ColumnLayout {
                     Image { anchors.fill: parent; source: linha.modelData.miniatura; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize.width: 320 }
                     Rectangle {
                         anchors { left: parent.left; top: parent.top }
-                        width: 28; height: 28
+                        width: Math.max(28, numeroOrdem.implicitWidth + 12); height: 28
                         color: linha.modelData.entra ? root.tema.destaque : Qt.rgba(0, 0, 0, 0.7)
-                        Text { anchors.centerIn: parent; color: linha.modelData.entra ? root.tema.sobreForte : "white"; font.family: root.tema.mono; font.pixelSize: 14; font.weight: Font.DemiBold
+                        Text { id: numeroOrdem; anchors.centerIn: parent; color: linha.modelData.entra ? root.tema.sobreForte : "white"; font.family: root.tema.mono; font.pixelSize: 14; font.weight: Font.DemiBold
                                text: linha.modelData.entra ? String(mt.trechos.slice(0, linha.index + 1).filter(t => t.entra).length) : "·" }
                     }
                 }
@@ -478,12 +489,12 @@ ColumnLayout {
                         tipo: "apoio"
                         text: linha.modelData.motivo
                     }
-                    Flow {
-                        Layout.fillWidth: true
+                    RowLayout {
                         spacing: 8
-                        InOpcao { texto: root.t("Aprovar"); marcada: linha.modelData.entra; onClicked: mt.mudar(linha.index, "entra", true) }
-                        InOpcao { texto: root.t("Negar"); marcada: !linha.modelData.entra; onClicked: mt.mudar(linha.index, "entra", false) }
+                        InOpcao { Layout.alignment: Qt.AlignVCenter; texto: root.t("Aprovar"); marcada: linha.modelData.entra; onClicked: mt.mudar(linha.index, "entra", true) }
+                        InOpcao { Layout.alignment: Qt.AlignVCenter; texto: root.t("Negar"); marcada: !linha.modelData.entra; onClicked: mt.mudar(linha.index, "entra", false) }
                         InBotao {
+                            Layout.alignment: Qt.AlignVCenter
                             compacto: true
                             tipo: "quieto"
                             enabled: !mt.rodando
@@ -529,31 +540,9 @@ ColumnLayout {
                     InBotao { tipo: "quieto"; icone: "jogar"; dica: root.t("Assistir o clipe"); Accessible.name: root.t("Assistir o clipe"); onClicked: Edicao.abrirVideo(linha.modelData.clipe) }
                     InBotao { tipo: "quieto"; text: "↑"; enabled: linha.index > 0 && !mt.rodando; dica: root.t("Subir"); Accessible.name: root.t("Subir na ordem"); onClicked: mt.mover(linha.index, -1) }
                     InBotao { tipo: "quieto"; text: "↓"; enabled: linha.index < mt.trechos.length - 1 && !mt.rodando; dica: root.t("Descer"); Accessible.name: root.t("Descer na ordem"); onClicked: mt.mover(linha.index, 1) }
-                    InBotao { tipo: "quieto"; text: "×"; enabled: !mt.rodando; dica: root.t("Tirar da lista"); Accessible.name: root.t("Tirar da lista"); onClicked: mt.trechos = mt.trechos.filter((t, k) => k !== linha.index) }
+                    InBotao { tipo: "quieto"; icone: "fechar"; enabled: !mt.rodando; dica: root.t("Tirar da lista"); Accessible.name: root.t("Tirar da lista"); onClicked: mt.trechos = mt.trechos.filter((t, k) => k !== linha.index) }
                 }
             }
-        }
-    }
-
-    // ------------------------------------------------------------ o que ainda não existe, dito com honestidade
-    InCartao {
-        Layout.topMargin: 8
-        RowLayout {
-            spacing: 10
-            InTexto { tipo: "titulo"; text: root.t("Música, efeitos sonoros e imagens") }
-            Rectangle {
-                implicitWidth: seloBreve.implicitWidth + 14
-                implicitHeight: 22
-                color: root.tema.destaqueFraco
-                border.width: 1
-                border.color: root.tema.destaque
-                Text { id: seloBreve; anchors.centerIn: parent; text: root.t("Em breve"); color: root.tema.texto; font.family: root.tema.sans; font.pixelSize: 13; font.weight: Font.DemiBold }
-            }
-        }
-        InTexto {
-            Layout.fillWidth: true
-            tipo: "apoio"
-            text: root.t("A pesquisa vai trazer música, efeito sonoro e imagem pra você aprovar, negar e pôr na ordem, um por um. Por enquanto a edição sai com o som do próprio vídeo.")
         }
     }
 
@@ -588,6 +577,28 @@ ColumnLayout {
             Layout.fillWidth: true
             tipo: "pequeno"
             text: root.t("Sai em %1, no volume das redes, na pasta Editados. O vídeo não sai do seu PC.").arg(mt.formato === "vertical" ? "1080x1920" : "1920x1080")
+        }
+    }
+
+    // ------------------------------------------------------------ o que ainda não existe, dito com honestidade
+    InCartao {
+        Layout.topMargin: 24
+        RowLayout {
+            spacing: 10
+            InTexto { tipo: "rotulo"; text: root.t("Música, efeitos sonoros e imagens") }
+            Rectangle {
+                implicitWidth: seloBreve.implicitWidth + 14
+                implicitHeight: 22
+                color: root.tema.destaqueFraco
+                border.width: 1
+                border.color: root.tema.destaque
+                Text { id: seloBreve; anchors.centerIn: parent; text: root.t("Em breve"); color: root.tema.texto; font.family: root.tema.sans; font.pixelSize: 13; font.weight: Font.DemiBold }
+            }
+        }
+        InTexto {
+            Layout.fillWidth: true
+            tipo: "apoio"
+            text: root.t("A pesquisa vai trazer música, efeito sonoro e imagem pra você aprovar, negar e pôr na ordem, um por um. Por enquanto a edição sai com o som do próprio vídeo.")
         }
     }
 }
