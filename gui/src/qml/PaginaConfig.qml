@@ -196,15 +196,15 @@ InPagina {
                         Layout.fillWidth: true
                         tipo: "apoio"
                         text: Edicao.claudeConectado
-                            ? root.t("Na montagem dos clipes, o Claude da sua conta escolhe os trechos. O uso sai da sua conta na Anthropic.")
-                            : root.t("Funciona com o Claude da sua conta: cole a sua chave de API da Anthropic e a montagem dos clipes passa a escolher os trechos pela fala e pelos lances. O uso sai da sua conta, não da Incipit.")
+                            ? root.t("No Edita Como Eu, o Claude da sua conta escolhe os trechos pela fala, pelos lances e pelo seu roteiro. O uso sai da sua conta na Anthropic.")
+                            : root.t("Funciona com o Claude da sua conta: cole a sua chave de API da Anthropic e o Edita Como Eu passa a escolher os trechos pela fala, pelos lances e pelo seu roteiro. O uso sai da sua conta, não da Incipit.")
                     }
                 }
                 InBotao {
                     visible: Edicao.claudeConectado
                     tipo: "perigo"
                     text: root.t("Apagar a chave")
-                    onClicked: root.showConfirmDialog(root.t("Apagar a chave"), root.t("Tirar a chave da Anthropic deste PC? A montagem volta a escolher os trechos sozinha, sem o Claude."), () => { Edicao.desconectarClaude(); cartaoClaude.resposta = ""; }, null, root.t("Apagar a chave"), true)
+                    onClicked: root.showConfirmDialog(root.t("Apagar a chave"), root.t("Tirar a chave da Anthropic deste PC? O Edita Como Eu volta a escolher os trechos sozinho, sem o Claude."), () => { Edicao.desconectarClaude(); cartaoClaude.resposta = ""; }, null, root.t("Apagar a chave"), true)
                 }
                 InBotao {
                     visible: !cartaoClaude.mostrarCampo

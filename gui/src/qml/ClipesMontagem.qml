@@ -23,6 +23,15 @@ ColumnLayout {
     property bool automatico: false   // "Gerar automático": monta assim que a sugestão chegar
     property bool escolhendoClipes: false
     property var biblioteca: []
+    property var notas: ({})          // pedido de mudança por trecho (chave: clipe@início), fora de "trechos"
+    property int proximoUid: 1
+    function uid() { proximoUid = proximoUid + 1; return "t" + proximoUid; }
+    function temNota(n, t) { return (n[chaveTrecho(t)] || "").trim() !== ""; }
+    function chaveTrecho(t) { return t.uid || (chave(t.clipe) + "@" + Number(t.inicio).toFixed(2)); }
+    function nomeSessao(n) {
+        const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2})-(\d{2}) (.*)$/.exec(n || "");
+        return m ? (root.lingua.en ? m[2] + "/" + m[3] : m[3] + "/" + m[2]) + " " + m[4] + ":" + m[5] + " · " + m[6] : root.t(n || "");
+    }
     signal voltar()
     spacing: 16
 
@@ -31,7 +40,7 @@ ColumnLayout {
     readonly property bool ocupadaPorOutra: !minha && (Edicao.estado === "editando" || Edicao.estado === "baixando" || Edicao.estado === "fila")
     readonly property var entram: trechos.filter(t => t.entra)
     readonly property real total: entram.reduce((a, t) => a + Math.max(0, Math.min(t.fim, t.duracao || t.fim) - t.inicio), 0)
-    readonly property int nNotas: trechos.filter(t => (t.nota || "").trim() !== "").length
+    readonly property int nNotas: { notas; trechos; return trechos.filter(t => (notas[chaveTrecho(t)] || "").trim() !== "").length; }
     readonly property bool temDoPc: trechos.some(t => t.origem === "pc" && !(t.duracao > 0))
 
     function chave(c) { return String(c || "").replace(/\\/g, "/").toLowerCase(); }
@@ -46,8 +55,8 @@ ColumnLayout {
     function iniciar(clipes) {
         trechos = clipes.map(c => ({ clipe: c.caminho, nome: c.nome, miniatura: c.miniatura || "", criado: c.criado,
                                      origem: c.origem || "", duracao: c.segundos || 0, inicio: 0, fim: c.segundos || 0,
-                                     motivo: "", entra: true, nota: "", alterando: false }));
-        quem = ""; explicacao = ""; aviso = ""; automatico = false; escolhendoClipes = false;
+                                     motivo: "", entra: true, nota: "", alterando: false, uid: uid() }));
+        quem = ""; explicacao = ""; aviso = ""; automatico = false; escolhendoClipes = false; notas = ({});
         if (Edicao.estado === "pronto" || Edicao.estado === "erro") Edicao.fechar();
     }
     function mudar(i, campo, valor) {
@@ -68,7 +77,7 @@ ColumnLayout {
     function trechoDe(c) {
         const s = c.segundos || 0;
         return { clipe: c.caminho, nome: c.nome, miniatura: c.miniatura || "", criado: c.criado, origem: c.origem || "",
-                 duracao: s, inicio: 0, fim: s > 0 ? s : 36000, motivo: "", entra: true, nota: "", alterando: false };
+                 duracao: s, inicio: 0, fim: s > 0 ? s : 36000, motivo: "", entra: true, nota: "", alterando: false, uid: uid() };
     }
     function adicionar(c) {
         if (trechos.some(t => chave(t.clipe) === chave(c.caminho))) return;
@@ -83,10 +92,10 @@ ColumnLayout {
     function sugerir(comMudancas) {
         aviso = "";
         Edicao.sugerirEdicao({ clipes: lista(), pedido: pedido, roteiro: roteiro, formato: formato,
-                               anteriores: comMudancas ? trechos.map(t => ({ clipe: t.clipe, inicio: t.inicio, fim: t.fim, entra: t.entra, nota: t.nota || "" })) : [] });
+                               anteriores: comMudancas ? trechos.map(t => ({ clipe: t.clipe, inicio: t.inicio, fim: t.fim, entra: t.entra, nota: notas[chaveTrecho(t)] || "" })) : [] });
     }
     function gerarAutomatico() { automatico = true; sugerir(false); }
-    function gerar() { Edicao.montar(entram, formato, nome.text); }
+    function gerar() { Edicao.montar(entram, formato, nome.text.trim() !== "" ? nome.text : "Edita Como Eu"); }
     function aplicarSugestao(r) {
         const base = {};
         for (const t of trechos) if (!base[chave(t.clipe)]) base[chave(t.clipe)] = t;
@@ -95,15 +104,16 @@ ColumnLayout {
             const b = base[chave(s.clipe)];
             if (!b) continue;
             usados[chave(s.clipe)] = true;
-            novos.push(Object.assign({}, b, { inicio: s.inicio, fim: s.fim, motivo: s.motivo || "", entra: true, nota: "", alterando: false }));
+            novos.push(Object.assign({}, b, { inicio: s.inicio, fim: s.fim, motivo: s.motivo || "", entra: true, nota: "", alterando: false, uid: uid() }));
         }
         // o que ficou de fora continua na lista, desmarcado: a pessoa pode pôr de volta
-        for (const k in base) if (!usados[k]) novos.push(Object.assign({}, base[k], { inicio: 0, fim: base[k].duracao || base[k].fim, motivo: root.t("Ficou de fora da sugestão."), entra: false, nota: "", alterando: false }));
+        for (const k in base) if (!usados[k]) novos.push(Object.assign({}, base[k], { inicio: 0, fim: base[k].duracao || base[k].fim, motivo: root.t("Ficou de fora da sugestão."), entra: false, nota: "", alterando: false, uid: uid() }));
         // a duração dos vídeos do PC chega na sugestão
         const dur = {};
         for (const c of (r.clipes || [])) dur[chave(c.clipe)] = c.duracao;
         for (const t of novos) if (!(t.duracao > 0) && dur[chave(t.clipe)]) { t.duracao = dur[chave(t.clipe)]; t.fim = Math.min(t.fim, t.duracao); }
         trechos = novos;
+        notas = ({});
         quem = r.quem || "local";
         explicacao = r.explicacao || "";
         aviso = r.aviso ? root.t(r.aviso) : "";
@@ -133,7 +143,8 @@ ColumnLayout {
             InTexto { tipo: "secao"; text: "Edita Como Eu" }
             InTexto {
                 tipo: "apoio"
-                text: (mt.entram.length === 1 ? root.t("1 trecho entra") : root.t("%1 trechos entram").arg(mt.entram.length))
+                text: mt.trechos.length === 0 ? root.t("Nada escolhido ainda")
+                      : (mt.entram.length === 1 ? root.t("1 trecho entra") : root.t("%1 trechos entram").arg(mt.entram.length))
                       + " · " + mt.tempoCurto(mt.total) + (mt.trechos.length > mt.entram.length ? " · " + root.t("%1 fora").arg(mt.trechos.length - mt.entram.length) : "")
             }
         }
@@ -187,7 +198,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 6
                     visible: (ses.modelData.clipes || []).length > 0
-                    InTexto { tipo: "rotulo"; text: ses.modelData.nome }
+                    InTexto { tipo: "rotulo"; text: mt.nomeSessao(ses.modelData.nome) }
                     Flow {
                         Layout.fillWidth: true
                         spacing: 8
@@ -271,13 +282,13 @@ ColumnLayout {
                 tipo: "forte"
                 icone: "busca"
                 enabled: !mt.rodando && !mt.ocupadaPorOutra && mt.trechos.length > 0
-                text: root.t("Pesquisar e mostrar as opções")
+                text: mt.rodando && Edicao.modo === "sugerir" && !mt.automatico ? root.t("Pesquisando...") : root.t("Pesquisar e mostrar as opções")
                 onClicked: mt.sugerir(false)
             }
             InBotao {
                 icone: "video"
                 enabled: !mt.rodando && !mt.ocupadaPorOutra && mt.trechos.length > 0
-                text: root.t("Gerar automático")
+                text: mt.rodando && mt.automatico ? root.t("Gerando...") : root.t("Gerar automático")
                 onClicked: mt.gerarAutomatico()
             }
             InBotao {
@@ -441,7 +452,7 @@ ColumnLayout {
                         width: 28; height: 28
                         color: linha.modelData.entra ? root.tema.destaque : Qt.rgba(0, 0, 0, 0.7)
                         Text { anchors.centerIn: parent; color: linha.modelData.entra ? root.tema.sobreForte : "white"; font.family: root.tema.mono; font.pixelSize: 14; font.weight: Font.DemiBold
-                               text: linha.modelData.entra ? String(mt.entram.indexOf(linha.modelData) + 1) : "·" }
+                               text: linha.modelData.entra ? String(mt.trechos.slice(0, linha.index + 1).filter(t => t.entra).length) : "·" }
                     }
                 }
 
@@ -476,7 +487,7 @@ ColumnLayout {
                             compacto: true
                             tipo: "quieto"
                             enabled: !mt.rodando
-                            text: linha.modelData.alterando ? root.t("Fechar") : (linha.modelData.nota || "") !== "" ? root.t("Mudança pedida") : root.t("Pedir alteração")
+                            text: linha.modelData.alterando ? root.t("Fechar") : mt.temNota(mt.notas, linha.modelData) ? root.t("Mudança pedida") : root.t("Pedir alteração")
                             onClicked: mt.mudar(linha.index, "alterando", !linha.modelData.alterando)
                         }
                     }
@@ -487,8 +498,8 @@ ColumnLayout {
                         rotulo: root.t("O que mudar neste trecho")
                         placeholderText: root.t("Ex.: começa 3 segundos antes, pega a risada no fim")
                         maximumLength: 400
-                        text: linha.modelData.nota || ""
-                        onMudou: if (text !== (linha.modelData.nota || "")) mt.mudar(linha.index, "nota", text)
+                        Component.onCompleted: text = mt.notas[mt.chaveTrecho(linha.modelData)] || ""
+                        onMudou: { const n = Object.assign({}, mt.notas); n[mt.chaveTrecho(linha.modelData)] = text; mt.notas = n; }
                     }
                 }
 
