@@ -380,6 +380,8 @@ void IncipitEdicao::comecar()
 	env.remove(QStringLiteral("PYTHONPATH"));
 	env.remove(QStringLiteral("INCIPIT_CLAUDE_CHAVE"));
 	env.remove(QStringLiteral("ANTHROPIC_API_KEY"));
+	env.remove(QStringLiteral("ANTHROPIC_BASE_URL"));        // a chave da pessoa só vai pra api.anthropic.com
+	env.remove(QStringLiteral("INCIPIT_CLAUDE_MODELO"));
 	// a chave da pessoa só vai pro "sugerir" e pelo ambiente do processo (nunca na linha de comando, que outros veem)
 	if(m_modo == QStringLiteral("sugerir"))
 	{
