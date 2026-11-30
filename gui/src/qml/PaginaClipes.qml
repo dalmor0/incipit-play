@@ -1,5 +1,7 @@
 // Aba Clipes: o atalho que guarda os últimos segundos, a edição automática (ClipesEdicao) e a biblioteca.
 // Cada clipe tem "Mandar pra edição": abre a caixa do pedido (EdicaoPedido) e o vídeo sai pronto pra postar.
+// Clipe automático: o Play salva sozinho os momentos fortes (som do jogo e, se a pessoa quiser, o microfone).
+// Montagem: marque vários clipes e "Montar vídeo" abre a ClipesMontagem (o que entra, o que sai, exportar).
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
@@ -11,13 +13,38 @@ import org.streetpea.chiaking
 InPagina {
     id: cl
     titulo: root.t("Clipes")
-    apoio: root.t("Apertou o atalho, o app guarda os últimos %1 s do jogo, sem perder qualidade.").arg(root.clipes.segundos)
+    apoio: montando ? "" : root.clipes.autoLigado
+        ? root.t("O Play salva sozinho os momentos fortes do jogo, e o atalho guarda os últimos %1 s quando você quiser.").arg(root.clipes.segundos)
+        : root.t("Apertou o atalho, o app guarda os últimos %1 s do jogo, sem perder qualidade.").arg(root.clipes.segundos)
 
     readonly property var cfg: root.clipes
     property var lista: Clips.library()
     property string aviso: ""
     property bool avisoBom: true
     property bool mostrarOpcoes: false
+    property bool montando: false
+    property string filtro: "todos"          // todos | auto | voce
+    property var marcados: ({})               // caminho -> dados do clipe, pra montagem
+    readonly property int nMarcados: Object.keys(marcados).length
+    function marcar(c) {
+        const m = Object.assign({}, marcados);
+        if (m[c.caminho]) delete m[c.caminho]; else m[c.caminho] = c;
+        marcados = m;
+    }
+    function marcarTodos(lista, ligar) {
+        const m = Object.assign({}, marcados);
+        for (const c of lista) { if (ligar) m[c.caminho] = c; else delete m[c.caminho]; }
+        marcados = m;
+    }
+    function passaFiltro(c) {
+        return filtro === "todos" || (filtro === "auto" ? c.origem === "auto" : c.origem !== "auto");
+    }
+    function abrirMontagem() {
+        // na ordem em que foram gravados
+        const lista = Object.keys(marcados).map(k => marcados[k]).sort((a, b) => a.criado - b.criado);
+        montagem.iniciar(lista);
+        montando = true;
+    }
     function recarregar() { lista = Clips.library(); }
     function avisar(t, bom) { aviso = t; avisoBom = bom; }
 
@@ -29,11 +56,21 @@ InPagina {
     }
 
     acoes: [
-        InBotao { text: cl.mostrarOpcoes ? root.t("Fechar opções") : root.t("Opções"); icone: "engrenagem"; onClicked: cl.mostrarOpcoes = !cl.mostrarOpcoes }
+        InBotao { visible: !cl.montando; text: cl.mostrarOpcoes ? root.t("Fechar opções") : root.t("Opções"); icone: "engrenagem"; onClicked: cl.mostrarOpcoes = !cl.mostrarOpcoes }
     ]
+
+    // ------------------------------------------------------------ montagem (no lugar da biblioteca)
+    ClipesMontagem {
+        id: montagem
+        visible: cl.montando
+        Layout.fillWidth: true
+        largura: cl.largura
+        onVoltar: { cl.montando = false; cl.marcados = ({}); }
+    }
 
     // ------------------------------------------------------------ estado do atalho
     InCartao {
+        visible: !cl.montando
         marcado: cl.cfg.ligado && Clips.hotkeyActive
         RowLayout {
             Layout.fillWidth: true
@@ -79,6 +116,20 @@ InPagina {
                 onClicked: cl.cfg.ligar(!cl.cfg.ligado)
             }
         }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: cl.cfg.ligado
+            spacing: 8
+            InIcone { nome: cl.cfg.autoLigado ? "check" : "info"; tamanho: 16; cor: cl.cfg.autoLigado ? root.tema.ok : root.tema.texto2; Layout.alignment: Qt.AlignVCenter }
+            InTexto {
+                Layout.fillWidth: true
+                tipo: "pequeno"
+                text: !cl.cfg.autoLigado ? root.t("Clipe automático desligado. Ligue em Opções pra o Play salvar sozinho os momentos fortes.")
+                    : Clips.streaming ? (Clips.autoCount === 0 ? root.t("Clipe automático ligado: ainda nenhum momento forte nesta partida.") : Clips.autoCount === 1 ? root.t("Clipe automático ligado: 1 clipe salvo nesta partida.") : root.t("Clipe automático ligado: %1 clipes salvos nesta partida.").arg(Clips.autoCount))
+                        + (Clips.micActive ? " " + root.t("Ouvindo o microfone (só o volume, nada é gravado).") : "")
+                    : root.t("Clipe automático ligado: no PlayStation, o Play salva %1 s sozinho quando o jogo explode.").arg(cl.cfg.guardado.autoSegundos)
+            }
+        }
         InTexto {
             Layout.fillWidth: true
             visible: cl.aviso !== ""
@@ -90,12 +141,46 @@ InPagina {
 
     // ------------------------------------------------------------ opções
     InCartao {
-        visible: cl.mostrarOpcoes
+        visible: cl.mostrarOpcoes && !cl.montando
         GridLayout {
             Layout.fillWidth: true
             columns: 2
             columnSpacing: 24
             rowSpacing: 14
+
+            InTexto { text: root.t("Clipe automático"); font.weight: Font.DemiBold; Layout.preferredWidth: 180; Layout.alignment: Qt.AlignVCenter }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 12
+                InOpcao { texto: root.t("Ligado"); marcada: cl.cfg.guardado.autoLigado; onClicked: cl.cfg.mudarAuto(true, cl.cfg.guardado.autoSegundos, cl.cfg.guardado.autoSensibilidade, cl.cfg.guardado.autoMic) }
+                InOpcao { texto: root.t("Só no atalho"); marcada: !cl.cfg.guardado.autoLigado; onClicked: cl.cfg.mudarAuto(false, cl.cfg.guardado.autoSegundos, cl.cfg.guardado.autoSensibilidade, cl.cfg.guardado.autoMic) }
+            }
+
+            InTexto { visible: cl.cfg.guardado.autoLigado; text: root.t("Tamanho do automático"); font.weight: Font.DemiBold; Layout.alignment: Qt.AlignVCenter }
+            InEscolha {
+                visible: cl.cfg.guardado.autoLigado
+                Layout.preferredWidth: 320
+                model: cl.cfg.duracoesAuto.map(s => root.t("%1 segundos").arg(s) + (s === 30 ? " " + root.t("(padrão)") : ""))
+                currentIndex: Math.max(0, cl.cfg.duracoesAuto.indexOf(cl.cfg.guardado.autoSegundos))
+                onActivated: (i) => cl.cfg.mudarAuto(true, cl.cfg.duracoesAuto[i], cl.cfg.guardado.autoSensibilidade, cl.cfg.guardado.autoMic)
+            }
+
+            InTexto { visible: cl.cfg.guardado.autoLigado; text: root.t("Quantos momentos"); font.weight: Font.DemiBold; Layout.alignment: Qt.AlignVCenter }
+            InEscolha {
+                visible: cl.cfg.guardado.autoLigado
+                Layout.preferredWidth: 320
+                model: [root.t("Poucos, só os mais fortes"), root.t("Médio (padrão)"), root.t("Muitos, qualquer pico")]
+                currentIndex: cl.cfg.guardado.autoSensibilidade
+                onActivated: (i) => cl.cfg.mudarAuto(true, cl.cfg.guardado.autoSegundos, i, cl.cfg.guardado.autoMic)
+            }
+
+            Item { visible: cl.cfg.guardado.autoLigado; Layout.preferredWidth: 1; Layout.preferredHeight: 1 }
+            ColumnLayout {
+                visible: cl.cfg.guardado.autoLigado
+                spacing: 2
+                InOpcao { caixa: true; texto: root.t("Ouvir o meu microfone também"); marcada: cl.cfg.guardado.autoMic; onClicked: cl.cfg.mudarAuto(true, cl.cfg.guardado.autoSegundos, cl.cfg.guardado.autoSensibilidade, !cl.cfg.guardado.autoMic) }
+                InTexto { Layout.fillWidth: true; tipo: "pequeno"; text: root.t("Grito e risada contam como momento forte. O Play só mede o volume enquanto você joga; nada é gravado nem sai do PC.") }
+            }
 
             InTexto { text: root.t("Atalho"); font.weight: Font.DemiBold; Layout.preferredWidth: 180; Layout.alignment: Qt.AlignVCenter }
             InEscolha {
@@ -153,6 +238,7 @@ InPagina {
 
     // ------------------------------------------------------------ edição automática
     ClipesEdicao {
+        visible: !cl.montando
         Layout.topMargin: 12
         largura: cl.largura
         onPedirEdicao: (c) => cl.abrirPedido(c)
@@ -174,14 +260,47 @@ InPagina {
         return n;
     }
 
+    // ------------------------------------------------------------ montar um vídeo com vários clipes + filtro
     InCartao {
         Layout.topMargin: 12
-        visible: cl.total === 0
+        visible: !cl.montando && cl.total > 0
+        marcado: cl.nMarcados > 0
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 16
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Number.POSITIVE_INFINITY
+                spacing: 4
+                InTexto { tipo: "titulo"; text: root.t("Montar um vídeo") }
+                InTexto {
+                    Layout.fillWidth: true
+                    tipo: "apoio"
+                    text: cl.nMarcados === 0 ? root.t("Marque os clipes que vão pro vídeo. Depois você escolhe o que entra e o que sai de cada um.")
+                        : cl.nMarcados === 1 ? root.t("1 clipe marcado.") : root.t("%1 clipes marcados.").arg(cl.nMarcados)
+                }
+            }
+            InBotao { visible: cl.nMarcados > 0; tipo: "quieto"; text: root.t("Desmarcar"); onClicked: cl.marcados = ({}) }
+            InBotao { tipo: "forte"; icone: "video"; enabled: cl.nMarcados > 0; text: root.t("Montar vídeo"); onClicked: cl.abrirMontagem() }
+        }
+        Flow {
+            Layout.fillWidth: true
+            spacing: 12
+            InOpcao { texto: root.t("Todos"); marcada: cl.filtro === "todos"; onClicked: cl.filtro = "todos" }
+            InOpcao { texto: root.t("Automáticos"); marcada: cl.filtro === "auto"; onClicked: cl.filtro = "auto" }
+            InOpcao { texto: root.t("Salvos por você"); marcada: cl.filtro === "voce"; onClicked: cl.filtro = "voce" }
+        }
+    }
+
+    InCartao {
+        Layout.topMargin: 12
+        visible: cl.total === 0 && !cl.montando
         InTexto { tipo: "titulo"; text: root.t("Nenhum clipe ainda"); Layout.bottomMargin: -8 }
         InTexto {
             Layout.fillWidth: true
             tipo: "apoio"
-            text: root.t("Durante o jogo, aperte %1. O clipe vai pra sua pasta e aparece aqui.").arg(cl.cfg.atalho)
+            text: cl.cfg.autoLigado ? root.t("Durante o jogo, o Play salva sozinho os momentos fortes, e %1 salva na hora que você quiser. Os clipes aparecem aqui.").arg(cl.cfg.atalho)
+                : root.t("Durante o jogo, aperte %1. O clipe vai pra sua pasta e aparece aqui.").arg(cl.cfg.atalho)
         }
     }
 
@@ -190,9 +309,11 @@ InPagina {
         delegate: ColumnLayout {
             id: sessao
             required property var modelData
+            readonly property var filtrados: { cl.filtro; return modelData.clipes.filter(c => cl.passaFiltro(c)); }
+            readonly property bool todosMarcados: { cl.marcados; return filtrados.length > 0 && filtrados.every(c => !!cl.marcados[c.caminho]); }
             Layout.fillWidth: true
             Layout.topMargin: 12
-            visible: modelData.clipes.length > 0
+            visible: !cl.montando && filtrados.length > 0
             spacing: 12
 
             RowLayout {
@@ -208,8 +329,9 @@ InPagina {
                         return m ? (root.lingua.en ? m[2] + "/" + m[3] : m[3] + "/" + m[2]) + " " + m[4] + ":" + m[5] + " · " + m[6] : root.t(sessao.modelData.nome);
                     }
                 }
-                InTexto { tipo: "pequeno"; Layout.alignment: Qt.AlignBaseline; lineHeight: 1.0; lineHeightMode: Text.ProportionalHeight; wrapMode: Text.NoWrap; text: (sessao.modelData.clipes.length === 1 ? root.t("1 clipe") : root.t("%1 clipes").arg(sessao.modelData.clipes.length)) }
+                InTexto { tipo: "pequeno"; Layout.alignment: Qt.AlignBaseline; lineHeight: 1.0; lineHeightMode: Text.ProportionalHeight; wrapMode: Text.NoWrap; text: (sessao.filtrados.length === 1 ? root.t("1 clipe") : root.t("%1 clipes").arg(sessao.filtrados.length)) }
                 Item { Layout.fillWidth: true }
+                InBotao { tipo: "quieto"; text: sessao.todosMarcados ? root.t("Desmarcar todos") : root.t("Marcar todos"); onClicked: cl.marcarTodos(sessao.filtrados, !sessao.todosMarcados) }
                 InBotao { tipo: "quieto"; text: root.t("Abrir pasta"); icone: "externo"; onClicked: Edicao.abrirPasta(sessao.modelData.pasta) }
             }
 
@@ -221,10 +343,13 @@ InPagina {
                 columnSpacing: 16
                 rowSpacing: 16
                 Repeater {
-                    model: sessao.modelData.clipes
+                    model: sessao.filtrados
                     delegate: Rectangle {
                         id: item
                         required property var modelData
+                        readonly property bool marcado: { cl.marcados; return !!cl.marcados[modelData.caminho]; }
+                        border.width: marcado ? 2 : 0
+                        border.color: root.tema.destaque
                         Layout.preferredWidth: grade.larguraCartao
                         Layout.alignment: Qt.AlignTop
                         implicitHeight: col.implicitHeight
@@ -259,10 +384,27 @@ InPagina {
                                 Layout.maximumWidth: Number.POSITIVE_INFINITY   // a coluna estica mesmo com parágrafo de 680 px; o botão fica na borda
                                 Layout.margins: 16
                                 spacing: 4
-                                InTexto { Layout.fillWidth: true; text: Qt.formatDateTime(item.modelData.criado, "HH:mm"); font.family: root.tema.mono; elide: Text.ElideRight; wrapMode: Text.NoWrap }
-                                InTexto { tipo: "pequeno"; font.family: root.tema.mono; font.pixelSize: 13; text: root.numero(item.modelData.tamanhoMb) + " MB" }
                                 RowLayout {
-                                    Layout.topMargin: 10
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    InTexto { text: Qt.formatDateTime(item.modelData.criado, "HH:mm"); font.family: root.tema.mono; wrapMode: Text.NoWrap }
+                                    InTexto {
+                                        Layout.fillWidth: true
+                                        tipo: "pequeno"; elide: Text.ElideRight; wrapMode: Text.NoWrap
+                                        text: item.modelData.origem === "auto" ? root.t("automático") : item.modelData.origem === "atalho" ? root.t("no atalho")
+                                            : item.modelData.origem === "botao" ? root.t("no botão") : item.modelData.origem === "placa" ? root.t("da placa") : ""
+                                    }
+                                }
+                                InTexto { tipo: "pequeno"; font.family: root.tema.mono; font.pixelSize: 13; text: root.numero(item.modelData.tamanhoMb) + " MB" }
+                                InOpcao {
+                                    Layout.topMargin: 6
+                                    caixa: true
+                                    texto: root.t("Marcar pra montagem")
+                                    marcada: item.marcado
+                                    onClicked: cl.marcar(item.modelData)
+                                }
+                                RowLayout {
+                                    Layout.topMargin: 4
                                     spacing: 8
                                     InBotao {
                                         text: root.t("Mandar pra edição")

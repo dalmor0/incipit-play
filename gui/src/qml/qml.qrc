@@ -56,6 +56,7 @@
     <file>ClipesConfig.qml</file>
     <file>PaginaClipes.qml</file>
     <file>ClipesEdicao.qml</file>
+    <file>ClipesMontagem.qml</file>
     <file>EdicaoPedido.qml</file>
     <file>EdicaoCamera.qml</file>
   </qresource>

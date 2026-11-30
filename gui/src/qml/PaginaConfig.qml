@@ -162,6 +162,113 @@ InPagina {
             }
         }
 
+        // Edita Como Eu: a montagem dos clipes usa o Claude da conta da pessoa, pela chave de API dela
+        InCartao {
+            id: cartaoClaude
+            property string resposta: ""
+            property bool respostaBoa: true
+            property bool mostrarCampo: false
+            Connections { target: chaveClaude.campo; function onAccepted() { if (chaveClaude.text.trim() !== "") Edicao.conectarClaude(chaveClaude.text); } }
+            Connections {
+                target: Edicao
+                function onClaudeResposta(ok, texto) {
+                    cartaoClaude.resposta = root.t(texto);
+                    cartaoClaude.respostaBoa = ok;
+                    if (ok) { chaveClaude.text = ""; cartaoClaude.mostrarCampo = false; }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Number.POSITIVE_INFINITY
+                    spacing: 4
+                    InTexto { tipo: "titulo"; text: root.t("Edita Como Eu") }
+                    RowLayout {
+                        visible: Edicao.claudeConectado
+                        spacing: 8
+                        InIcone { nome: "check"; tamanho: 18; cor: root.tema.ok; Layout.alignment: Qt.AlignVCenter }
+                        InTexto { text: root.t("Conectado"); font.pixelSize: 15; font.weight: Font.DemiBold; color: root.tema.ok; Layout.alignment: Qt.AlignVCenter }
+                        InTexto { tipo: "apoio"; text: "· " + root.t("chave terminada em %1").arg(Edicao.claudeFinal.replace("…", "")); Layout.alignment: Qt.AlignVCenter }
+                    }
+                    InTexto {
+                        Layout.fillWidth: true
+                        tipo: "apoio"
+                        text: Edicao.claudeConectado
+                            ? root.t("Na montagem dos clipes, o Claude da sua conta escolhe os trechos. O uso sai da sua conta na Anthropic.")
+                            : root.t("Funciona com o Claude da sua conta: cole a sua chave de API da Anthropic e a montagem dos clipes passa a escolher os trechos pela fala e pelos lances. O uso sai da sua conta, não da Incipit.")
+                    }
+                }
+                InBotao {
+                    visible: Edicao.claudeConectado
+                    tipo: "perigo"
+                    text: root.t("Apagar a chave")
+                    onClicked: root.showConfirmDialog(root.t("Apagar a chave"), root.t("Tirar a chave da Anthropic deste PC? A montagem volta a escolher os trechos sozinha, sem o Claude."), () => { Edicao.desconectarClaude(); cartaoClaude.resposta = ""; }, null, root.t("Apagar a chave"), true)
+                }
+                InBotao {
+                    visible: !cartaoClaude.mostrarCampo
+                    implicitWidth: Math.max(120, implicitContentWidth + 36)
+                    text: Edicao.claudeConectado ? root.t("Trocar a chave") : root.t("Conectar")
+                    onClicked: { cartaoClaude.mostrarCampo = true; cartaoClaude.resposta = ""; chaveClaude.campo.forceActiveFocus(); }
+                }
+            }
+            ColumnLayout {
+                visible: cartaoClaude.mostrarCampo
+                Layout.fillWidth: true
+                spacing: 12
+                InTexto {
+                    Layout.fillWidth: true
+                    tipo: "apoio"
+                    text: root.t("1. Entre em platform.claude.com com a sua conta da Anthropic e crie uma chave em API Keys. 2. Cole aqui. A chave fica guardada no cofre do Windows deste PC e só vai pra Anthropic. O que vai junto: a fala transcrita dos clipes e o seu pedido; o vídeo não sai do PC.")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    InCampo {
+                        id: chaveClaude
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: 520
+                        rotulo: root.t("Chave de API da Anthropic")
+                        placeholderText: "sk-ant-api03-..."
+                        echoMode: TextInput.Password
+                        numerico: true
+                        comErro: !cartaoClaude.respostaBoa && cartaoClaude.resposta !== ""
+                    }
+                    InBotao {
+                        Layout.alignment: Qt.AlignBottom
+                        Layout.bottomMargin: 2
+                        tipo: "forte"
+                        enabled: chaveClaude.text.trim() !== "" && !Edicao.claudeTestando
+                        text: Edicao.claudeTestando ? root.t("Conferindo...") : root.t("Conectar")
+                        onClicked: Edicao.conectarClaude(chaveClaude.text)
+                    }
+                    InBotao {
+                        Layout.alignment: Qt.AlignBottom
+                        Layout.bottomMargin: 2
+                        tipo: "quieto"
+                        text: root.t("Criar chave")
+                        icone: "externo"
+                        onClicked: Qt.openUrlExternally("https://platform.claude.com/settings/keys")
+                    }
+                    InBotao {
+                        Layout.alignment: Qt.AlignBottom
+                        Layout.bottomMargin: 2
+                        tipo: "quieto"
+                        text: root.t("Cancelar")
+                        onClicked: { cartaoClaude.mostrarCampo = false; chaveClaude.text = ""; cartaoClaude.resposta = ""; }
+                    }
+                }
+            }
+            InTexto {
+                Layout.fillWidth: true
+                visible: cartaoClaude.resposta !== ""
+                tipo: "pequeno"
+                color: cartaoClaude.respostaBoa ? root.tema.ok : root.tema.alerta
+                text: cartaoClaude.resposta
+            }
+        }
+
         InTexto {
             Layout.fillWidth: true
             tipo: "pequeno"

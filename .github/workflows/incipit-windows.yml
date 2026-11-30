@@ -29,7 +29,7 @@ jobs:
           submodules: recursive
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: mingw64
+          msystem: ucrt64
           update: true
           install: git diffutils
           pacboy: >-
@@ -83,15 +83,15 @@ jobs:
         run: |
           curl -LO https://github.com/streetpea/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip
           unzip -q ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip
-          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/bin/." /mingw64/bin
-          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/include/." /mingw64/include
-          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/lib/." /mingw64/lib
+          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/bin/." /ucrt64/bin
+          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/include/." /ucrt64/include
+          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/lib/." /ucrt64/lib
 
       - name: Build sdl2-compat
         run: |
-          INSTALL_PREFIX=/mingw64 scripts/build-sdl2-compat.sh .
-          INSTALL_PREFIX=/mingw64 scripts/build-hidapi.sh .
-          cp /mingw64/lib/pkgconfig/sdl2-compat.pc /mingw64/lib/pkgconfig/sdl2.pc
+          INSTALL_PREFIX=/ucrt64 scripts/build-sdl2-compat.sh .
+          INSTALL_PREFIX=/ucrt64 scripts/build-hidapi.sh .
+          cp /ucrt64/lib/pkgconfig/sdl2-compat.pc /ucrt64/lib/pkgconfig/sdl2.pc
 
       - name: Configure
         run: |
@@ -103,15 +103,15 @@ jobs:
 
       - name: Deploy
         run: |
-          ./scripts/deploy-windows-msys2.sh IncipitPlay-Win build/gui/IncipitPlay-app.exe "${{ github.workspace }}/build/third-party/cpp-steam-tools" /mingw64 gui/src/qml
+          ./scripts/deploy-windows-msys2.sh IncipitPlay-Win build/gui/IncipitPlay-app.exe "${{ github.workspace }}/build/third-party/cpp-steam-tools" /ucrt64 gui/src/qml
           # plugins that windeployqt added (multimedia, image formats) may need DLLs the first pass did not copy
           for pass in 1 2 3; do
             find IncipitPlay-Win -name '*.dll' | while read -r f; do
               objdump -p "$f" | awk '/DLL Name:/ { sub(/\r$/, "", $3); print $3 }' | while read -r n; do
                 [ -n "$n" ] || continue
                 [ "${n,,}" = "vulkan-1.dll" ] && continue
-                if [ ! -f "IncipitPlay-Win/$n" ] && [ -f "/mingw64/bin/$n" ]; then
-                  cp "/mingw64/bin/$n" IncipitPlay-Win/ && echo "extra: $n (for $f)"
+                if [ ! -f "IncipitPlay-Win/$n" ] && [ -f "/ucrt64/bin/$n" ]; then
+                  cp "/ucrt64/bin/$n" IncipitPlay-Win/ && echo "extra: $n (for $f)"
                 fi
               done
             done
