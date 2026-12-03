@@ -30,6 +30,8 @@
 #include <QDesktopServices>
 #include <QProcess>
 #include <QSaveFile>
+#include <QStorageInfo>
+#include <QThread>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -45,6 +47,10 @@ extern "C" {
 #endif
 
 static const int HOTKEY_ID = 0x1C1B;
+static const int SESSAO_PARTE_S = 60;          // a sessão gravada vai em partes de ~1 min (fecha no quadro-chave seguinte)
+static const double SESSAO_PISO_GB = 10.0;     // com menos que isto livre no disco dos clipes, não grava a sessão
+static const double SESSAO_PARA_GB = 3.0;      // no meio do jogo, para de gravar abaixo disto
+static const double SESSAO_GB_HORA = 9.0;      // estimativa antes de medir: PS5 em 1080p manda uns 20 Mbps
 
 ClipRecorder *ClipRecorder::instance()
 {
@@ -399,6 +405,34 @@ void ClipRecorder::beginStream(bool is_hevc, const QString &t, int width, int he
 		t_audio = 0;
 		seguindo = false;
 		ultimo_t = -1e9;
+		sessao_gravando = false;
+		sessao_cheio = false;
+		sessao_pasta.clear();
+		sessao_ini_us = -1;
+		sessao_partes = 0;
+		sessao_segundos = 0;
+		sessao_bytes = 0;
+	}
+	// sugestão de momentos (desligada por padrão): grava a sessão inteira só com ela ligada e com espaço no disco
+	if(sugestaoLigada())
+	{
+		const double livre = espacoSessao().value(QStringLiteral("livreGb")).toDouble();
+		if(livre >= SESSAO_PISO_GB)
+		{
+			QString base = t;
+			base.replace(QRegularExpression(QStringLiteral("[^\\w\\- ]")), QString());
+			base = base.simplified().left(40);
+			const QString pasta = pastaSessoes() + QLatin1Char('/') + QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH-mm-ss"))
+				+ (base.isEmpty() ? QString() : QLatin1Char(' ') + base);
+			if(QDir().mkpath(pasta))
+			{
+				QMutexLocker l(&mutex);
+				sessao_pasta = pasta;
+				sessao_gravando = true;
+			}
+		}
+		else
+			QMetaObject::invokeMethod(this, [this, livre]() { emit sessaoSemEspaco(livre); }, Qt::QueuedConnection);
 	}
 	QMetaObject::invokeMethod(this, [this]() {
 		auto_count = 0;
@@ -411,13 +445,34 @@ void ClipRecorder::beginStream(bool is_hevc, const QString &t, int width, int he
 
 void ClipRecorder::endStream()
 {
+	QString pasta_sessao, jogo_sessao;
+	double seg_sessao = 0;
 	{
 		QMutexLocker l(&mutex);
+		if(sessao_gravando)
+		{
+			if(sessao_ini_us >= 0 && !ring.empty())
+				sessaoParteLocked(ring.back().t_us + 1, true);
+			sessao_gravando = false;
+			pasta_sessao = sessao_pasta;
+			jogo_sessao = title;
+			seg_sessao = sessao_segundos;
+		}
 		ring.clear();
 		buffer_bytes = 0;
 		is_streaming = false;
 	}
 	QMetaObject::invokeMethod(this, [this]() { stopMic(); }, Qt::QueuedConnection);
+	if(!pasta_sessao.isEmpty())
+	{
+		// as partes são gravadas fora desta thread: espera a última fechar (no máximo 20 s) antes de avisar
+		for(int i = 0; i < 400 && sessao_escrevendo.load() > 0; i++)
+			QThread::msleep(50);
+		if(sessao_partes > 0)
+			QMetaObject::invokeMethod(this, [this, pasta_sessao, jogo_sessao, seg_sessao]() { emit sessaoGravada(pasta_sessao, jogo_sessao, seg_sessao); }, Qt::QueuedConnection);
+		else
+			QDir(pasta_sessao).removeRecursively();   // nada gravado: a pasta vazia não fica pra trás
+	}
 	emit streamingChanged();
 	emit bufferChanged();
 }
@@ -428,8 +483,10 @@ void ClipRecorder::trimLocked()
 		return;
 	const qint64 keep_us = qint64(qMax(clip_seconds, auto_enabled ? auto_seconds : 0) + 12) * 1000000;
 	const qint64 newest = ring.back().t_us;
+	// sugestão ligada: a parte aberta da sessão (desde sessao_ini_us, uns 60 s) fica no anel até ser gravada
+	const qint64 segura = (sessao_gravando && sessao_ini_us >= 0) ? sessao_ini_us : newest + 1;
 	// teto de 900 MB, só por segurança (90 s de 1080p60 dão uns 170 MB)
-	while(!ring.empty() && (newest - ring.front().t_us > keep_us || buffer_bytes > 900ll * 1024 * 1024))
+	while(!ring.empty() && ((newest - ring.front().t_us > keep_us && ring.front().t_us < segura) || buffer_bytes > 900ll * 1024 * 1024))
 	{
 		buffer_bytes -= ring.front().data.size();
 		ring.pop_front();
@@ -463,6 +520,13 @@ void ClipRecorder::pushVideo(const uint8_t *buf, size_t size)
 		buffer_bytes += qint64(size);
 		if(key)
 			last_key_us = now;
+		if(key && sessao_gravando && !sessao_cheio)
+		{
+			if(sessao_ini_us < 0)
+				sessao_ini_us = now;
+			else if(now - sessao_ini_us >= qint64(SESSAO_PARTE_S) * 1000000)
+				sessaoParteLocked(now, false);
+		}
 		const qint64 antes = buffer_bytes / (1024 * 1024);
 		trimLocked();
 		sinal = (buffer_bytes / (1024 * 1024)) != antes;
@@ -550,6 +614,73 @@ bool ClipRecorder::removeTemp(const QString &path)
 	if(QDir(fi.absolutePath()) != QDir(tempCaptureDir()) || fi.suffix() != QLatin1String("mkv"))
 		return false;
 	return QFile::remove(path);
+}
+
+static QString CaminhoReal(const QString &p);
+
+// ---------------------------------------------------------------- sugestão de momentos (03/12)
+// A chave mora em clipes/sugestao e nasce desligada: instalação nova não tem a chave e a atualizada também não (nenhuma
+// versão antes desta gravou esse nome), então as duas leem "não". Só o clique na chave liga.
+bool ClipRecorder::sugestaoLigada() const
+{
+	return QSettings().value(QStringLiteral("clipes/sugestao"), false).toBool();
+}
+
+void ClipRecorder::setSugestao(bool ligada)
+{
+	QSettings().setValue(QStringLiteral("clipes/sugestao"), ligada);
+	emit sugestaoMudou();
+}
+
+QString ClipRecorder::pastaSessoes() const
+{
+	// no mesmo disco dos clipes (a sessão é grande), numa pasta que a biblioteca não lista
+	return clips_dir + QStringLiteral("/_Sessões gravadas");
+}
+
+QVariantMap ClipRecorder::espacoSessao() const
+{
+	QDir().mkpath(clips_dir);
+	const double livre = QStorageInfo(clips_dir).bytesAvailable() / 1073741824.0;
+	double porHora = SESSAO_GB_HORA;
+	bool medido = false;
+	{
+		QMutexLocker l(&mutex);
+		if(sessao_segundos >= 60)
+		{
+			porHora = sessao_bytes / sessao_segundos * 3600 / 1073741824.0;
+			medido = true;
+		}
+	}
+	QVariantMap m;
+	m[QStringLiteral("livreGb")] = qRound(livre * 10) / 10.0;
+	m[QStringLiteral("gbPorHora")] = qRound(porHora * 10) / 10.0;
+	m[QStringLiteral("medido")] = medido;
+	m[QStringLiteral("pisoGb")] = SESSAO_PISO_GB;
+	m[QStringLiteral("pasta")] = pastaSessoes();
+	return m;
+}
+
+bool ClipRecorder::apagarGravacaoSessao(const QString &pasta)
+{
+	// só uma pasta que mora direto dentro de "_Sessões gravadas" e só com as partes dela (parte-0001.mp4, momentos.json)
+	const QString raiz = CaminhoReal(pastaSessoes());
+	const QString alvo = CaminhoReal(pasta);
+	if(raiz.isEmpty() || alvo.isEmpty() || QFileInfo(alvo).absolutePath().compare(raiz, Qt::CaseInsensitive) != 0)
+		return false;
+	{
+		QMutexLocker l(&mutex);
+		if(sessao_gravando && CaminhoReal(sessao_pasta).compare(alvo, Qt::CaseInsensitive) == 0)
+			return false;      // a sessão ainda está gravando nela
+	}
+	static const QRegularExpression permitido(QStringLiteral("^(parte-\\d{4}\\.mp4|momentos\\.json|audio\\.wav|lista\\.txt|[\\w\\- ]+\\.jpg)$"));
+	const QFileInfoList itens = QDir(alvo).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+	for(const QFileInfo &f : itens)
+		if(!f.isFile() || f.isSymLink() || !permitido.match(f.fileName()).hasMatch())
+			return false;   // tem coisa que não é da gravação: não apaga nada
+	for(const QFileInfo &f : itens)
+		QFile::remove(f.absoluteFilePath());
+	return QDir().rmdir(alvo);
 }
 
 QString ClipRecorder::defaultEditingInbox() const
@@ -728,6 +859,51 @@ static QString EscreverMp4(const QString &out, const Recorte &r, bool hevc, int 
 	if(dur)
 		*dur = double(fim - t0) / 1e6;
 	return QString();
+}
+
+// uma parte da sessão: do quadro-chave sessao_ini_us até ate_us (sem ele), copiada sem recodificar como o clipe
+void ClipRecorder::sessaoParteLocked(qint64 ate_us, bool fim)
+{
+	Recorte r;
+	qint64 bytes = 0;
+	for(const Packet &p : ring)
+	{
+		if(p.t_us < sessao_ini_us || p.t_us >= ate_us)
+			continue;
+		r.data.push_back(p.data);
+		r.t.push_back(p.t_us);
+		r.video.push_back(p.video);
+		r.key.push_back(p.key);
+		bytes += p.data.size();
+	}
+	const qint64 ini = sessao_ini_us;
+	sessao_ini_us = fim ? -1 : ate_us;
+	// o disco encheu no meio do jogo: para de gravar (as partes que já estão lá ficam) e avisa
+	if(!fim)
+	{
+		const double livre = QStorageInfo(sessao_pasta).bytesAvailable() / 1073741824.0;
+		if(livre < SESSAO_PARA_GB)
+		{
+			sessao_cheio = true;
+			sessao_ini_us = -1;
+			QMetaObject::invokeMethod(this, [this, livre]() { emit sessaoSemEspaco(livre); }, Qt::QueuedConnection);
+		}
+	}
+	if(r.data.empty())
+		return;
+	r.params = params_latest;
+	sessao_partes++;
+	sessao_bytes += bytes;
+	sessao_segundos += double((fim ? r.t.back() : ate_us) - ini) / 1e6;
+	const QString out = sessao_pasta + QStringLiteral("/parte-%1.mp4").arg(sessao_partes, 4, 10, QLatin1Char('0'));
+	const bool is_hevc = hevc;
+	const int w = video_w, h = video_h, ch = audio_channels, rate = audio_rate;
+	sessao_escrevendo++;
+	(void)QtConcurrent::run([this, out, r = std::move(r), is_hevc, w, h, ch, rate]() {
+		double dur = 0;
+		EscreverMp4(out, r, is_hevc, w, h, ch, rate, &dur);
+		sessao_escrevendo--;
+	});
 }
 
 QString ClipRecorder::saveNow()
@@ -1008,7 +1184,9 @@ QVariantList ClipRecorder::library() const
 	for(const QFileInfo &p : pastas)
 		// "Editados" é a saída da edição automática (IncipitEdicao), não uma transmissão
 		// pasta que é link ou junção pra fora da pasta de clipes não entra na biblioteca (ataque de 30/11)
+		// "_Sessões gravadas" é a gravação temporária da sugestão de momentos, não clipe
 		if(QDir(p.absoluteFilePath()) != QDir(session_dir) && p.fileName().compare(QStringLiteral("Editados"), Qt::CaseInsensitive) != 0
+			&& p.fileName().compare(QStringLiteral("_Sessões gravadas"), Qt::CaseInsensitive) != 0
 			&& !p.isSymLink() && !p.isJunction())
 			juntar(p, false);
 	// clipes soltos na raiz (versão antiga ou copiados à mão)
@@ -1076,6 +1254,36 @@ QString ClipRecorder::sendToEditing(const QString &path, const QString &inbox, c
 // só escreve na pasta "entrada" que ele disse. Por clipe: <nome>.mp4 (link ou cópia), <nome>.json (só os campos do
 // contrato, nada de chave nem caminho) e <nome>.txt. Sem o Edita no PC, o pedido fica na fila do Play
 // (edita/pendentes) e vai sozinho quando ele aparecer.
+
+// ---------------------------------------------------------------- molde por jogo e enquadramento (03/12)
+// Contrato: campos "molde" (slug de um molde do Edita) e "enquadramento" (preencher | caber | desfocado), opcionais.
+// Pedido sem eles vale o padrão do Edita, igual a antes. O Play guarda por jogo o molde e o último enquadramento.
+
+static QString ChaveJogo(const QString &jogo)
+{
+	return jogo.simplified().left(60).toLower();
+}
+
+static bool MoldeValido(const QString &m)
+{
+	static const QRegularExpression re(QStringLiteral("^[a-z0-9][a-z0-9-]{0,49}$"));
+	return re.match(m).hasMatch();
+}
+
+static QString EnquadramentoValido(const QString &e)
+{
+	const QString v = e.trimmed().toLower();
+	return (v == QLatin1String("preencher") || v == QLatin1String("caber") || v == QLatin1String("desfocado")) ? v : QString();
+}
+
+static QString JogoDoClipe(const QString &mp4)
+{
+	const QFileInfo fi(mp4);
+	QFile js(fi.absolutePath() + QLatin1Char('/') + fi.completeBaseName() + QStringLiteral(".json"));
+	if(js.size() >= 65536 || !js.open(QIODevice::ReadOnly))
+		return QString();
+	return QJsonDocument::fromJson(js.readAll()).object().value(QStringLiteral("jogo")).toString().left(60);
+}
 
 static QString RegistroEdita()
 {
@@ -1147,7 +1355,8 @@ void ClipRecorder::marcarEdita(const QString &path, const QString &estado)
 	emit libraryChanged();
 }
 
-QString ClipRecorder::entregarProEdita(const QString &path, const QString &pedido, bool automatico, const QString &entrada)
+QString ClipRecorder::entregarProEdita(const QString &path, const QString &pedido, bool automatico, const QString &entrada,
+	const QString &molde, const QString &enquadramento)
 {
 	const QFileInfo fi(path);
 	QDir().mkpath(entrada);
@@ -1166,6 +1375,11 @@ QString ClipRecorder::entregarProEdita(const QString &path, const QString &pedid
 	o[QStringLiteral("clipe")] = nome;
 	o[QStringLiteral("enviado_em")] = QDateTime::currentDateTime().toString(Qt::ISODate);
 	o[QStringLiteral("modo")] = automatico ? QStringLiteral("automatico") : QStringLiteral("escolhido");
+	// 03/12: os dois campos só vão quando têm valor; sem eles o Edita usa o padrão (pedido antigo roda igual)
+	if(MoldeValido(molde))
+		o[QStringLiteral("molde")] = molde;
+	if(!EnquadramentoValido(enquadramento).isEmpty())
+		o[QStringLiteral("enquadramento")] = EnquadramentoValido(enquadramento);
 	// o vídeo primeiro e o .json por último: o Edita só lista o pedido quando o vídeo já está inteiro
 	const QString baseNome = fi.completeBaseName();
 	(void)QtConcurrent::run([this, path, dest, entrada, baseNome, o, pedido]() {
@@ -1199,16 +1413,80 @@ QString ClipRecorder::entregarProEdita(const QString &path, const QString &pedid
 	return QStringLiteral("enviado");
 }
 
+QString ClipRecorder::moldeDoJogo(const QString &jogo) const
+{
+	const QString m = QSettings().value(QStringLiteral("edita/moldes")).toMap().value(ChaveJogo(jogo)).toString();
+	return MoldeValido(m) ? m : QString();
+}
+
+bool ClipRecorder::setMoldeDoJogo(const QString &jogo, const QString &molde)
+{
+	const QString k = ChaveJogo(jogo);
+	if(k.isEmpty() || (!molde.isEmpty() && !MoldeValido(molde)))
+		return false;
+	QSettings s;
+	QVariantMap mapa = s.value(QStringLiteral("edita/moldes")).toMap();
+	if(molde.isEmpty())
+		mapa.remove(k);          // volta pro padrão do Edita
+	else
+		mapa[k] = molde;
+	s.setValue(QStringLiteral("edita/moldes"), mapa);
+	return true;
+}
+
+QString ClipRecorder::enquadramentoDoJogo(const QString &jogo) const
+{
+	return EnquadramentoValido(QSettings().value(QStringLiteral("edita/enquadramentos")).toMap().value(ChaveJogo(jogo)).toString());
+}
+
+QVariantList ClipRecorder::moldesDoEdita() const
+{
+	// o Edita grava no registro dele um JSON [{slug, nome}] (valor "moldes"); sem ele, a lista é vazia e só vale o padrão
+	QSettings reg(RegistroEdita(), QSettings::NativeFormat);
+	const QByteArray bruto = reg.value(QStringLiteral("moldes")).toString().left(65536).toUtf8();
+	QVariantList out;
+	for(const QJsonValue &v : QJsonDocument::fromJson(bruto).array())
+	{
+		const QJsonObject o = v.toObject();
+		const QString slug = o.value(QStringLiteral("slug")).toString();
+		if(!MoldeValido(slug))
+			continue;
+		const QString nome = o.value(QStringLiteral("nome")).toString().simplified().left(60);
+		out.append(QVariantMap{{QStringLiteral("slug"), slug}, {QStringLiteral("nome"), nome.isEmpty() ? slug : nome}});
+		if(out.size() >= 100)
+			break;
+	}
+	return out;
+}
+
 QString ClipRecorder::mandarProEdita(const QString &path, const QString &pedido, bool automatico)
+{
+	return mandarProEditaCom(path, pedido, automatico, QString());
+}
+
+QString ClipRecorder::mandarProEditaCom(const QString &path, const QString &pedido, bool automatico, const QString &enquadramentoPedido)
 {
 	const QFileInfo fi(path);
 	// só um .mp4 que mora dentro da pasta de clipes do Play
 	if(!fi.exists() || !fi.isFile() || fi.suffix().compare(QStringLiteral("mp4"), Qt::CaseInsensitive) != 0 || !DentroDaPasta(path, clips_dir))
 		return QStringLiteral("fora");
 	const QString canon = CaminhoReal(path);
+	// molde do jogo do clipe; enquadramento escolhido agora (fica guardado pro jogo) ou o último usado no jogo
+	const QString jogo = JogoDoClipe(canon);
+	const QString molde = moldeDoJogo(jogo);
+	QString enquadramento = EnquadramentoValido(enquadramentoPedido);
+	if(!enquadramento.isEmpty() && !ChaveJogo(jogo).isEmpty())
+	{
+		QSettings s;
+		QVariantMap mapa = s.value(QStringLiteral("edita/enquadramentos")).toMap();
+		mapa[ChaveJogo(jogo)] = enquadramento;
+		s.setValue(QStringLiteral("edita/enquadramentos"), mapa);
+	}
+	else if(enquadramento.isEmpty())
+		enquadramento = enquadramentoDoJogo(jogo);
 	const QVariantMap e = edita();
 	if(e.value(QStringLiteral("instalado")).toBool())
-		return entregarProEdita(canon, pedido, automatico, e.value(QStringLiteral("entrada")).toString());
+		return entregarProEdita(canon, pedido, automatico, e.value(QStringLiteral("entrada")).toString(), molde, enquadramento);
 	QSettings s;
 	QVariantList fila = s.value(QStringLiteral("edita/pendentes")).toList();
 	bool ja = false;
@@ -1218,7 +1496,7 @@ QString ClipRecorder::mandarProEdita(const QString &path, const QString &pedido,
 	if(!ja)
 	{
 		fila.append(QVariantMap{{QStringLiteral("caminho"), canon}, {QStringLiteral("pedido"), pedido.left(2000)},
-			{QStringLiteral("automatico"), automatico}});
+			{QStringLiteral("automatico"), automatico}, {QStringLiteral("molde"), molde}, {QStringLiteral("enquadramento"), enquadramento}});
 		while(fila.size() > 200)
 			fila.removeFirst();
 		s.setValue(QStringLiteral("edita/pendentes"), fila);
@@ -1245,8 +1523,11 @@ int ClipRecorder::entregarPendentes()
 		// o clipe pode ter ido pra Lixeira ou a pasta de clipes ter mudado: confere de novo
 		if(QFileInfo(p).isFile() && DentroDaPasta(p, clips_dir))
 		{
+			// fila guardada antes de 03/12 não tem molde nem enquadramento: vai sem eles, como ia
+			const QString mo = m.value(QStringLiteral("molde")).toString();
 			entregarProEdita(CaminhoReal(p), m.value(QStringLiteral("pedido")).toString(),
-				m.value(QStringLiteral("automatico")).toBool(), e.value(QStringLiteral("entrada")).toString());
+				m.value(QStringLiteral("automatico")).toBool(), e.value(QStringLiteral("entrada")).toString(),
+				MoldeValido(mo) ? mo : QString(), EnquadramentoValido(m.value(QStringLiteral("enquadramento")).toString()));
 			n++;
 		}
 	}
