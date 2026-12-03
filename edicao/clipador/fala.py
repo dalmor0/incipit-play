@@ -164,11 +164,34 @@ def _sem_dependencias_extras():
 
 
 def _cuda_ok():
+    """placa NVIDIA E o cuBLAS carregando de verdade (03/12, o mesmo conserto do acabar_vertical.py do Edita).
+
+    O pacote traz o ctranslate2 e o cudnn, mas não o cuBLAS. Só contar a placa fazia o modelo nascer nela sem erro
+    (o cuBLAS só carrega na primeira leitura); sem cache o transcrever voltava pro processador, mas com a fala no
+    cache o __main__ cria o modelo na placa sem essa volta e o refinar estourava com "Library cublas64_12.dll is not
+    found". Aqui a DLL é carregada na hora: pela busca do Windows com o PATH (winmode=0) ou pelas pastas que o
+    ctranslate2 registrou. Carregada, fica no processo e o ctranslate2 acha a mesma."""
     try:
         import ctranslate2
-        return ctranslate2.get_cuda_device_count() > 0
+        if ctranslate2.get_cuda_device_count() <= 0:
+            return False
     except Exception:
         return False
+    if os.name != "nt":
+        return True
+    import ctypes
+    for dll in ("cublas64_12.dll", "cublasLt64_12.dll"):
+        achou = False
+        for modo in (0, None):
+            try:
+                ctypes.WinDLL(dll, winmode=modo)
+                achou = True
+                break
+            except OSError:
+                continue
+        if not achou:
+            return False
+    return True
 
 
 VOCAB_JOGO = {
