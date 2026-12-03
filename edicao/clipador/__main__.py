@@ -310,6 +310,15 @@ def main(argv=None):
         m = sub.add_parser(nome)
         m.add_argument("--plano", required=True)
         m.add_argument("--saida", required=True)
+    mo = sub.add_parser("momentos")          # sugestão de momentos no fim da sessão (só acha; a pessoa escolhe)
+    mo.add_argument("--sessao", required=True)
+    mo.add_argument("--max", type=int, default=10, choices=range(5, 11))
+    mo.add_argument("--sem-fala", action="store_true")    # não confere a risada pelo modelo de fala
+    rc = sub.add_parser("recortar")          # um trecho que a pessoa marcou vira clipe, sem recodificar
+    rc.add_argument("--sessao", required=True)
+    rc.add_argument("--inicio", type=float, required=True)
+    rc.add_argument("--fim", type=float, required=True)
+    rc.add_argument("--saida", required=True)
     sub.add_parser("versao")
     t = sub.add_parser("pedido")
     t.add_argument("texto")
@@ -326,6 +335,11 @@ def main(argv=None):
         if a.cmd == "sugerir":
             prioridade_baixa()
             montagem.sugerir(a, cancelado, pasta_cache, chave)
+            return 0
+        if a.cmd in ("momentos", "recortar"):
+            from . import momentos as _mo
+            prioridade_baixa()
+            (_mo.rodar_momentos if a.cmd == "momentos" else _mo.rodar_recortar)(a, cancelado)
             return 0
         if a.cmd == "montar":
             prioridade_baixa()

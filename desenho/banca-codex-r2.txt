@@ -1,0 +1,1111 @@
+Reading additional input from stdin...
+OpenAI Codex v0.173.0
+--------
+workdir: D:\TEMP\claude\s\626119871648\scratchpad
+model: gpt-6.1-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a23de2-3b9d-7693-b70e-b73aca6fcc78
+--------
+user
+Você é o diretor visual e juiz de arte. Responda em português do Brasil, sem travessão. As 3 primeiras imagens são o DESENHO (antes do código) de três telas do Incipit Play, app de Windows de Remote Play do PS5 com clipes, tema escuro azul-marinho, fontes Archivo, IBM Plex Mono e Young Serif no logo: A) janela 'Mandar 2 clipes pro Edita Como Eu' (molde por jogo e enquadramento do vertical: Preencher, Caber, Fundo desfocado), B) 'Momentos da sessão' (lista de 5 a 10 trechos sugeridos no fim da sessão com o motivo; a pessoa marca o que vira clipe; nada é cortado sem o clique), C) Configurações > Clipes com a chave 'Sugerir momentos no fim da sessão' desligada e o aviso de disco. As miniaturas são todas iguais porque o material de teste é o menu do PS5; não julgue a imagem dentro da miniatura. As 4 últimas imagens são a régua (Steam Game Recording, Eklipse duas telas, OpusClip). Dê: 1) nota de 0 a 10 pra cada tela e a média, julgando ao lado da régua ('isso fica no mesmo nível?'); 2) no máximo 6 consertos concretos, em ordem de impacto, cada um dizendo a tela, o que mudar e por quê (tamanho, espaço, hierarquia, cor, texto); 3) o que já está no nível da régua. Seja duro: nota 8,5 é o piso pra aprovar. A quarta imagem é a tela A em 1024x700.
+2026-12-03T21:49:27.374494Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer resource_metadata=\"https://mcp.supabase.com/.well-known/oauth-protected-resource/mcp?project_ref=uxhaxbukmoimvdbgqliz&read_only=true&features=database,docs\"" })
+hook: SessionStart
+hook: SessionStart Failed
+codex
+Vou usar a skill better-interface para avaliar as três telas pela régua visual, incluindo a janela A em 1024 × 700.
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'C:/Users/Usuario/.agents/skills/better-interface/SKILL.md'" in D:\TEMP\claude\s\626119871648\scratchpad
+ succeeded in 2236ms:
+---
+name: better-interface
+description: Reviews a screen, flow or whole interface across accessibility, layout, writing, typography, color, UI polish and motion, and returns one ranked report.
+---
+
+# Interface
+
+This skill runs a cross-discipline review. It routes the interface to each `better-*` skill, collects their evidence and consolidates one ranked verdict.
+
+Orchestration is all it owns. Accessibility rules belong to `better-accessibility`, structure to `better-layout`, copy to `better-writing`, type to `better-typography`, color to `better-colors`, visual polish to `better-ui` and motion to `better-motion`.
+
+Change-scoped review of uncommitted work, branches and pull requests belongs to `interface-review`.
+
+## Evidence, not taste
+
+Press hard on the escalation triggers and leave deliberate project choices alone. A trigger is a failure whatever the style guide says. A density, radius or voice you merely disagree with is not a finding.
+
+The bar for reporting is evidence. The bar for `Approve` is that you inspected what you claim to have inspected.
+
+## 1. Resolve the scope first
+
+Infer the screen, flow, feature or repository scope from the request and current workspace. State the resolved scope in the output.
+
+Cover all of it in every domain, including the empty, loading, error and narrow-width states where they exist.
+
+When the scope is too large to inspect credibly, narrow it to one complete flow. Take the one the request centers on, or failing that the entry path every user must pass through. State the boundary and what it excluded. Never imply uninspected surfaces were reviewed.
+
+## 2. Send a change to `interface-review`
+
+A request naming a branch, pull request, commit range or uncommitted changes is a change review. Say so and ask the user to run `interface-review`, which is user-invoked and cannot be started from here. Never resolve a change scope yourself, because a guessed diff gives the report a scope nobody can check.
+
+When `interface-review` hands a review back, apply everything below to it. The cap and the verdict cover `Introduced` and `Regression` findings only, so a change whose only findings are `Pre-existing` is an `Approve`.
+
+## 3. Recon before judgment
+
+Identify the framework, styling system, component library, design tokens, supported viewports and any preview or test command. Write every fix in the project's own idiom, never as a request to adopt a different stack.
+
+Then read what the project has written about its own interface: `CONTRIBUTING.md`, `CODING_STANDARDS.md`, `AGENTS.md`, `AGENTS.md`, a design-system doc, Storybook docs and interface ADRs. Name which you found, or that there are none.
+
+A documented convention settles matters of taste but never excuses a trigger or a domain rule violation. What it changes is **where** you report. When a guideline or shared token is the cause, report it once against that source, with the components as its locations.
+
+## 4. Use domain skills as the sources of truth
+
+Load every owning skill below and complete each domain review before consolidation. Review in this order so foundational failures are not hidden by polish:
+
+1. `better-accessibility`
+2. `better-layout`
+3. `better-writing`
+4. `better-typography`
+5. `better-colors`
+6. `better-ui`
+7. `better-motion`
+
+From each, take its principles, its references and its verification checks. Its severity ladder and its format are for standalone use; the ones in this file replace them.
+
+If an owning skill is unavailable, mark that domain `Not reviewed`, name it and continue with the rest. Do not recreate its rules from memory, substitute a neighbour or claim holistic coverage.
+
+When two skills appear to cover one issue, assign it to the owner of the underlying rule and note secondary effects in the **Why** cell.
+
+## 5. Verify what can be verified
+
+Run the safe, relevant checks the project offers. Inspect the rendered interface when runtime behavior or visual judgment matters, and report the exact command or interaction and its result. A check you cannot run is **Not verified**, never a finding.
+
+## Require evidence
+
+Every finding cites `path/to/file:line` and shows the current implementation. Source alone cannot support a visual finding when runtime behavior determines the result. A result that follows from declared values, such as a fixed `384px` panel at a 320px viewport, is a source finding. A screenshot alone cannot support a code finding.
+
+## Rank by user impact
+
+Use one shared severity scale:
+
+- `HIGH`: blocks a task, misleads the user, hides content or controls, causes data-loss risk or creates a repeated systemic failure.
+- `MEDIUM`: meaningfully harms comprehension, efficiency, adaptability or consistency.
+- `LOW`: isolated polish with limited task impact.
+
+Within a severity, rank by how many places the finding reaches and how much one fix buys. A token or shared-component fix outranks the same symptom in one leaf.
+
+**Escalation triggers.** Once the owning skill confirms one of these, it is `HIGH` on sight, never averaged down because the surface is minor:
+
+- An interactive control with no accessible name.
+- A keyboard-reachable control with no visible focus indicator.
+- A control or path reachable by pointer but not by keyboard.
+- Motion or auto-playing content that ignores `prefers-reduced-motion`.
+- Content or a control clipped, overlapped or unreachable at 320px width or 200% zoom.
+- Body or control text whose rendered contrast pair fails its required ratio.
+- State or meaning carried by color alone.
+- A destructive action with no confirmation, undo or distinct treatment.
+- Truncated content with no way to reach the full value.
+- Content or a control reachable only past a scroll edge or behind a disclosure that has no visible cue.
+- An error that names no way to recover from it.
+- A semantic color used against its meaning, such as the danger hue on a non-destructive action.
+- A state change carried by motion alone, with no color, icon or label left behind when the animation does not run.
+
+Triggers rank above every other finding and are exempt from the cap, so list every one. A cap may shorten a report; it may never be why a blocker went unreported.
+
+These set severity, not new rules. The owning skill decides whether the symptom is present; this list decides what it costs.
+
+## Prefer the cheaper fix
+
+Severity says how bad a finding is; this says which fix to propose. When more than one would work, take the earliest that does:
+
+1. **Delete.** A separator that space would carry, an animation on a high-frequency interaction, an ARIA attribute a native element makes redundant, a ramp nothing imports.
+2. **Use the platform.** The native element, the native control or the browser's own focus ring, in place of a custom rebuild.
+3. **Reuse what the project has.** An existing token, spacing step or motion curve, before any new value.
+4. **Correct the value.** The wrong easing, radius, gap or contrast pair, using the exact value the owning skill gives.
+5. **Add.** A new token, a wrapper, a media query, an ARIA attribute the platform cannot supply.
+
+When the code under review adds what **Delete** would fix, that is a finding, and its **After** is the deletion.
+
+## Consolidate systemic findings
+
+One root cause is one finding, with every confirmed location in the same row. Report at most 15 findings. Never pad toward the cap; a short review or no findings is a valid result.
+
+## Review without mutating by default
+
+Treat a review request as read-only. Do not edit source unless the user also asks you to implement the findings. When they do, keep the consolidated report as the change scope and re-run the relevant verification afterward.
+
+## Before you finish
+
+| Mistake | Fix |
+| --- | --- |
+| A separate findings section per domain | Merge them into one table ranked by severity, then reach |
+| A rendering claim whose only evidence is source | Inspect the rendered state, or mark it **Not verified** |
+| A coverage row whose evidence cell names no file, component or check | Inspect that domain, or mark it `Not reviewed` with the reason |
+| A domain marked `Clear` although its skill never loaded | Mark it `Not reviewed` and name the skill |
+| The same symptom in several rows, one per component | One row against the shared token or component, listing every location |
+| An **After** that adds a wrapper, token or ARIA attribute | Check whether a deletion or the native element fixes it first |
+| A fix written in a library or styling system the project does not use | Rewrite it in the project's own idiom |
+
+## Review output format
+
+The format lives in [review-format.md](review-format.md): scope and coverage, the findings table, verification and the verdict. A review is not finished until its findings are reported there.
+
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'C:/Users/Usuario/.agents/skills/better-accessibility/SKILL.md'" in D:\TEMP\claude\s\626119871648\scratchpad
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'C:/Users/Usuario/.agents/skills/better-writing/SKILL.md'" in D:\TEMP\claude\s\626119871648\scratchpad
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'C:/Users/Usuario/.agents/skills/better-layout/SKILL.md'" in D:\TEMP\claude\s\626119871648\scratchpad
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'C:/Users/Usuario/.agents/skills/better-ui/SKILL.md'" in D:\TEMP\claude\s\626119871648\scratchpad
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'C:/Users/Usuario/.agents/skills/better-motion/SKILL.md'" in D:\TEMP\claude\s\626119871648\scratchpad
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'C:/Users/Usuario/.agents/skills/better-typography/SKILL.md'" in D:\TEMP\claude\s\626119871648\scratchpad
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'C:/Users/Usuario/.agents/skills/better-colors/SKILL.md'" in D:\TEMP\claude\s\626119871648\scratchpad
+ succeeded in 2683ms:
+---
+name: better-ui
+description: Polishes surfaces and icons with exact values for border radius, optical alignment, shadows and icon states.
+---
+
+# UI polish
+
+This skill holds the visual polish for surfaces and icons, with the exact value each detail takes. It applies once the underlying interaction is sound, and a polish finding never outranks a broken interaction.
+
+## Exact values, optional polish
+
+The values below are exact, not ranges to approximate. An outline at `oklch(0 0 0 / 0.1)` is not one at `0.15`, and a `1.5px` stroke is not `2px`. The optical nudges and the concentric padding cutoff are the exceptions. They are starting points, judged by eye.
+
+Keep the project's component library, tokens and density. A deliberate and consistent project convention, such as a style with no shadows, is a preference and not a finding. The same detail done two ways within the project is a finding.
+
+Text wrapping, font rendering, tabular numbers and text spacing belong to `better-typography`. Hit areas, keyboard support, ARIA and the reduced-motion requirement belong to `better-accessibility`. Grouping, section spacing, breakpoints and spatial RTL belong to `better-layout`, except directional icon mirroring. Color tokens and contrast measurement belong to `better-colors`. Transitions, enters and exits, icon swaps and every other animation belong to `better-motion`.
+
+## Outer radius equals inner radius plus padding
+
+Where nested surfaces share a visible, even inset, the outer radius is the inner radius plus the padding plus any border width. Past `24px` of padding, or where the padding is deliberately asymmetric, treat the layers as separate surfaces and keep each one's radius token. Recipes are in [surfaces.md](surfaces.md).
+
+## Align optically where geometry looks off
+
+Where geometric centering looks off, nudge by eye. Give a button `2px` less padding on its icon side, shift a play triangle toward its point and fix asymmetric glyphs in the SVG itself. Recipes are in [surfaces.md](surfaces.md#optical-alignment).
+
+## Shadows for elevation, borders for structure
+
+Where a border exists only to create depth, replace it with layered transparent `box-shadow` values. Keep borders on dividers, separators, table cells and selected states. Keep them on form inputs too, whose boundary needs 3:1 non-text contrast under `better-accessibility`. Focus rings belong to `better-accessibility` as well.
+
+Forced-colors mode removes every `box-shadow`. Keep `border: 1px solid transparent` under a shadow ring so that mode still draws an edge. Recipes are in [surfaces.md](surfaces.md#shadow-recipes).
+
+## Outline images in pure black or white
+
+Give content images a `1px` outline inset by `1px`. Use `oklch(0 0 0 / 0.1)` in light mode and `oklch(1 0 0 / 0.1)` in dark. Never use a palette near-black, a tinted neutral or the accent color, because the tint shows as a colored fringe on the image edge. Skip transparent artwork such as logos and illustrations. The recipe is in [surfaces.md](surfaces.md#image-outlines).
+
+## Hover effects only on hover-capable pointers
+
+Put hover-only styling behind `@media (hover: hover)`. On touch, `:hover` latches after a tap and reads as a stuck selected state. Tailwind 4's `hover:` variant already compiles under that query, and Tailwind 3's does not. Where a control draws its own pressed state, set `-webkit-tap-highlight-color: transparent` so the default gray flash does not double it.
+
+## Contain scroll inside overlays
+
+Give scrollable dialogs, drawers, menus and side panels `overscroll-behavior: contain`, so scrolling past their end never scrolls the page behind.
+
+## Match icon stroke to text weight
+
+An icon's rendered stroke tracks the weight of the text beside it, from `1.5px` at 400 to `2.5px` at 700. Use one icon library per surface. The table, sizing and grid rules are in [icons.md](icons.md).
+
+## One SVG, recolored per state
+
+Icons use `currentColor` and take hover, selected and disabled states from CSS color and opacity, never from separate assets. Outline is the default variant, and fill marks the active state. Under `dir="rtl"`, mirror only icons whose meaning follows reading direction. See [icons.md](icons.md#icons-in-rtl).
+
+## Before you finish
+
+| Detection | Fix |
+| --- | --- |
+| Padded parent and child with the same `rounded-*` or `border-radius` | Add the padding to the outer radius |
+| `box-shadow: 0 0 0 1px` ring with no `border` beside it | `border: 1px solid transparent` |
+| `outline-slate-*`, `outline-zinc-*` or a hex outline color on `img` | `outline-black/10` and `dark:outline-white/10` |
+| `fill="#..."` or `stroke="#..."` inside an icon SVG | `currentColor` |
+| Plain-CSS `:hover` or Tailwind 3 `hover:` outside `@media (hover: hover)` | Wrap it in the query |
+| `overflow: auto` or `overflow-y-auto` on a dialog, drawer or menu with no `overscroll-behavior` | `overscroll-behavior: contain` |
+
+## Reporting
+
+**Verification.** Without a browser, read every state the component defines from the code, such as hover, pressed, selected, loading and empty. With one, walk each state in both themes. Report every check you could not run as `Not verified`.
+
+A standalone review takes its severity ladder and format from [reporting.md](reporting.md).
+
+ succeeded in 2734ms:
+---
+name: better-typography
+description: Sets and reviews how text renders, from the type scale and spacing to font features, wrapping, truncation and punctuation.
+---
+
+# Typography
+
+This skill sets and reviews how text renders, from the type scale and spacing to font loading, wrapping and punctuation. It writes every fix in the project's styling system, and the [cheat sheet](css-cheat-sheet.md) gives the Tailwind form of each declaration with no obvious utility.
+
+The words belong to `better-writing`, semantic heading structure to `better-accessibility` and spatial RTL layout to `better-layout`. Measure contrast with `better-colors`; whether it passes is `better-accessibility`'s.
+
+## Measured, not preferred
+
+Some values here are exact. Unitless line-height, weight `400` or heavier below `18px`, a 60â€“75 character measure, `16px` inputs on iOS and `tabular-nums` on changing values are findings when missed.
+
+Letter-spacing, pairing and scale ratios are heuristics. Report them only where they break the project's own scale. Never propose a new typeface, paid or free, unless the task asks for a type change.
+
+## Fewer fonts, sizes and weights
+
+Rarely use more than three fonts; marketing pages can carry more than apps. Weight and size carry hierarchy, so each extra weight or size dilutes it. Pair for contrast. A serif headline over a sans body reads as deliberate, two near-identical sans-serifs read as a mistake.
+
+Below `18px`, use weight `400` or heavier. Weights `100`â€“`300` belong at `28px` and up, checked against the background even there. `Display` and `Text` cuts, formats and fallback stacks are in [choosing-fonts.md](choosing-fonts.md).
+
+## Load the faces the design uses
+
+Browsers synthesize a weight or style the family doesn't ship, distorting the face. Load every face the design uses. Disable synthesis only after verifying the fallback stack, and only the unwanted mode. The [synthesis longhands](variable-fonts-and-opentype.md#disable-synthesis-narrowly) show how.
+
+## Properties over raw tags
+
+When a CSS property exists, use it. `font-weight: 650`, not `font-variation-settings: "wght" 650`. `font-variant-numeric: tabular-nums`, not `font-feature-settings: "tnum" 1`. Properties keep working when a non-variable fallback renders.
+
+Leave `font-optical-sizing` at its default `auto`. Hard-code `"opsz"` only when the design deliberately decouples optical size from font size. Reserve raw tags for custom axes like `"GRAD" 80` and features with no property, like `"ss01" 1`. Axes, features and variable versus static files are in [variable-fonts-and-opentype.md](variable-fonts-and-opentype.md).
+
+## Use a type scale with semantic names
+
+Define a small set of sizes and deviate from it as little as possible. Pair each size with its line-height and weight, so a role is one decision instead of three.
+
+Solo, default names like `text-sm` are fine when the usage rules are clear. On a team, name sizes by use (`text-body-sm`) so the rules survive other people. A [role-based starting scale](spacing-and-sizing.md#type-scale) is in the reference.
+
+## Heading sizes descend with level
+
+Map heading levels to descending steps of the scale, so a subordinate heading never overpowers its parent. Deep levels may share a size where the scale runs out of steps, as long as weight or letter-spacing keeps them distinct. A heading is never smaller than body text unless it is a deliberate overline. See the [level mapping](spacing-and-sizing.md#heading-hierarchy).
+
+## Line-height by role
+
+Display text `1.1`, headings `1.2`â€“`1.3`, body copy `1.5`â€“`1.6`. Use unitless values so line-height scales with the font size; a fixed `24px` does not.
+
+Tight line-height is for short text. Anything that wraps to three or more lines needs at least `1.4`, even in a height-constrained row. See the [card description example](spacing-and-sizing.md#line-height-for-wrapping-text).
+
+## Letter-spacing by size
+
+Headings at `24px` and up take `-0.01em` to `-0.02em`. Uppercase labels at `14px` or smaller take `0.05em`. Body copy stays at `0`. Use `em` so tracking scales with the size.
+
+Kerning is built into the font and on by default. `font-kerning: none` is never a fix.
+
+## Cap the measure
+
+Cap long-form text at 60â€“75 characters per line. Any unit works, as long as a cap exists and the line length lands in range. See [unit choices and the pixel equivalents](wrapping-and-punctuation.md#measure-line-length).
+
+## Wrap deliberately
+
+- `text-wrap: balance` evens out headings and short descriptions. Never on paragraphs, and Chromium ignores it past six lines.
+- `text-wrap: pretty` keeps a lone word off the last line. Safe on any paragraph, long-form included.
+- `overflow-wrap: break-word` where a long word, link or ID could escape the container.
+- `white-space: nowrap` on labels and badges where a line break looks broken.
+
+Keep interface text at `text-align: start`. `justify` belongs only in specific editorial layouts.
+
+## Tabular numbers on changing values
+
+Apply `font-variant-numeric: tabular-nums` to timers, counters, prices and numeric table columns, so every digit keeps one width and nothing shifts. Leave figures in prose proportional.
+
+## Truncate with a way back
+
+For one line, `overflow: hidden`, `text-overflow: ellipsis` and `white-space: nowrap`, which Tailwind's `truncate` sets together. For several, `display: -webkit-box`, `-webkit-box-orient: vertical`, `-webkit-line-clamp: 3` and `overflow: hidden`, which Tailwind's `line-clamp-3` emits.
+
+A truncated value needs a way back to the full text, which `better-layout` owns.
+
+## Natural case, typographic punctuation
+
+Store text in natural case and set case with `text-transform`, so a redesign never means rewriting copy.
+
+Rendered text uses typographic characters, never their keyboard stand-ins. Curly quotes, en dashes, the ellipsis character and non-breaking spaces are in the [substitution table](wrapping-and-punctuation.md#smart-punctuation). Code keeps straight quotes.
+
+## Underlines from the font
+
+Set `text-underline-position: from-font` and `text-decoration-thickness: from-font`, or tune `text-underline-offset` and thickness by hand. A dotted `text-decoration-style` hints that a word carries extra information, such as an abbreviation or a defined term. See the [underline recipes](details-and-accessibility.md#underlines).
+
+Color is the only part of a real underline that animates reliably. Any other underline animation needs a separate element, and its motion is `better-motion`'s.
+
+## Inputs at 16px on mobile
+
+iOS Safari zooms the whole page when an input's text is smaller than `16px`. Two fixes hold `16px` and look different, so ask which one the design wants, or offer both in a review:
+
+- Size the input up on mobile (`text-base sm:text-sm`). Changes how it looks on small screens.
+- Keep `font-size: 16px` and render the intended size with `transform: scale()`. Identical at every viewport, more code to maintain.
+
+Both recipes, plus placeholder and caret styling, are in [details-and-accessibility.md](details-and-accessibility.md#forms-and-editable-text).
+
+## Size floors
+
+Start long-form body text at `16px`, the browser default. Move off it only for a reason you can name, such as a typeface that runs small, a narrow measure or a dense professional tool.
+
+UI text can go smaller. Start inputs and menus at `14px` and captions at `13px`, and rarely go below `12px`. Set `font-size` in `rem` so the reader's browser font size still applies.
+
+## Font smoothing on the root
+
+Apply `-webkit-font-smoothing: antialiased` and `-moz-osx-font-smoothing: grayscale` once on the root, never per component. Tailwind's `antialiased` sets both.
+
+## Language and bidi behavior
+
+Set `lang` so browsers and assistive technology pick the right quotes, hyphenation and pronunciation. Set `dir` on the document and wherever direction changes. Wrap a mixed-direction value in `<bdi>` and never reorder digits by hand. How multi-line paragraphs and numbers behave is in [wrapping-and-punctuation.md](wrapping-and-punctuation.md#internationalization).
+
+## Trim text boxes in tight containers
+
+In buttons and badges, the space a font reserves above and below its letters makes text sit low. `text-box: trim-both cap alphabetic` trims it as a progressive enhancement. See the [edges, keywords and support](spacing-and-sizing.md#text-trimming-with-text-box).
+
+## Decorative text in CSS, not images
+
+Build drop caps, gradient text, outlines and text shadows in CSS so the text stays selectable and searchable. The [properties and their support](details-and-accessibility.md#decorative-text) are in the reference.
+
+## Keep useful text selectable
+
+Keep text selectable by default. `::selection` can carry brand into the reading experience, as long as the selected combination stays legible. [Styling other ranges](details-and-accessibility.md#selection) such as search matches is in the reference.
+
+`user-select: none` belongs on a draggable or gesture-driven surface where accidental selection interferes. Never across the interface and never because a button label can be highlighted.
+
+## Before you finish
+
+| Pattern | Fix |
+| --- | --- |
+| `font-weight` value with no matching weight in the loaded `@font-face` files | Load that face or use a weight the family ships |
+| `font-synthesis: none` on body or interface text | Remove it; set only the unwanted longhand after checking the fallback stack |
+| `font-variation-settings: "wght"` or `"opsz"` | `font-weight`; drop `"opsz"` so `font-optical-sizing: auto` applies |
+| `font-feature-settings: "tnum"` or `"zero"` | `font-variant-numeric: tabular-nums` or `slashed-zero` |
+| `line-height` in `px` or `rem` | A unitless value |
+| `leading-none` or `leading-tight` on a description, card body or other text that wraps to three or more lines | `1.4` or more |
+| `letter-spacing` in `px` | The same value in `em` |
+| Body `font-size` in `px` | `rem` |
+| Weight `100`â€“`300` or `font-thin`, `font-light` on text under `18px` | `400` or heavier |
+| `text-wrap: balance` on a paragraph | `text-wrap: pretty` |
+| `text-align: justify` in application UI | `text-align: start` |
+| `-webkit-line-clamp` without `display: -webkit-box` | Add `display: -webkit-box` and `-webkit-box-orient: vertical` |
+| A timer, counter, price or numeric column without `tabular-nums` | `font-variant-numeric: tabular-nums` |
+| `...`, `--` or a hyphenated range in rendered strings | `â€¦`, an em dash or an en dash |
+| `text-decoration-skip-ink: none` | Remove it; set `text-underline-offset` or `from-font` instead |
+| `<input>` with `text-sm` or `14px` and no mobile override | One of the **Inputs at 16px on mobile** fixes |
+| `-webkit-font-smoothing` or `antialiased` inside a component | Move it to the root |
+| Mixed-direction value such as a name, number or URL without `<bdi>` or `dir` | Wrap it in `<bdi>` |
+| `user-select: none` or `select-none` on a layout root or text container | Remove it; keep it only on a drag or gesture surface |
+
+## Reporting
+
+**Verification.** Without a browser, check declared size and weight per heading level, descending within each semantic section. Check declared line-height, units and measure. Check truncation rules against realistic string lengths. With one, compare computed values, then resize the viewport with real content to catch wrapping, lone last-line words and truncation. Report every check you could not run as `Not verified`.
+
+A standalone review takes its severity ladder and format from [reporting.md](reporting.md).
+
+ succeeded in 2883ms:
+---
+name: better-accessibility
+description: Reviews and fixes keyboard and focus behavior, ARIA, accessible names, forms, screen-reader announcements, motion and zoom against WCAG 2.2.
+---
+
+# Accessibility
+
+This skill reviews and fixes semantics, keyboard and focus behavior, accessible names, forms, announcements, motion and zoom. It reports each failure against the WCAG criterion it breaks and writes the fix in the project's styling system.
+
+Reviewing means two walks. Keyboard-only, where every flow completes without a mouse. Then screen-reader, where every control announces a name, a role and its state. When unsure, take the platform default over a custom rebuild, and remove ARIA rather than add it.
+
+Contrast measurement and color fixes belong to `better-colors`. Text sizing, iOS input zoom and language metadata belong to `better-typography`. Spacing between targets and spatial RTL belong to `better-layout`. Label, error and alt-text wording belong to `better-writing`. Animation recipes belong to `better-motion`. Hover styling and scroll containment belong to `better-ui`.
+
+## Criteria, not conventions
+
+A finding cites a WCAG 2.2 Level A or AA criterion by number, a concrete task an assistive-technology user cannot complete or an escalation trigger listed in [reporting.md](reporting.md). Everything else is a recommendation and never `HIGH`. That covers AAA criteria, APG conventions, the one-`<h1>` and no-skipped-levels outline, validating on submit over a disabled button and the 44px and 40px targets. The criterion thresholds below are exact. The larger targets are heuristics, so keep an established, usable density.
+
+## Native elements first
+
+The first rule of ARIA: don't use ARIA when a native element exists. `<button>` for actions, `<a href>` for navigation, never `<div onClick>`. A real link must support Cmd/Ctrl/middle-click. See [semantics-and-aria.md](semantics-and-aria.md) for landmarks and button-vs-link.
+
+## Disabled means unavailable
+
+Use native `disabled` when a control is genuinely unavailable. Reach for `aria-disabled="true"` only when it should stay focusable, then block pointer, keyboard and form behavior in code and style the state explicitly. The rules are in [semantics-and-aria.md](semantics-and-aria.md).
+
+## Visible focus rings
+
+Style `:focus-visible`, not bare `:focus`. Keyboard users get a ring and mouse users usually don't. Prefer the browser's unmodified indicator.
+
+A custom ring needs a project focus token or another explicit color. It must reach 3:1 against every adjacent color it crosses under 1.4.11, and a ring drawn in `currentColor` gets the same check. A `2px` solid perimeter with a 3:1 change of contrast is the 2.4.13 AAA target. Never use `outline: none` without a verified replacement, and preserve system colors in forced-colors mode.
+
+A focused element must never sit fully hidden behind a sticky header, footer or banner (2.4.11). Pad the scroller by the sticky chrome's height, a fix `better-layout` owns. Recipes are in [focus-and-keyboard.md](focus-and-keyboard.md).
+
+## Full keyboard support
+
+Every pointer interaction needs a keyboard path. Follow the ARIA APG patterns: Escape closes overlays, arrow keys move within composite widgets, Tab moves between widgets, Enter and Space activate buttons.
+
+Use only `tabindex="0"` to join the natural tab order and `tabindex="-1"` for programmatic focus. Positive values break that order. Composite widgets use roving tabindex, where the active item is `0` and every other is `-1`. Where focus must stay in an input, as in a combobox, use `aria-activedescendant` instead. Key maps per widget are in [focus-and-keyboard.md](focus-and-keyboard.md).
+
+## Trap and restore focus
+
+Prefer `<dialog>` opened with `showModal()`, which makes the background inert and handles Escape. A custom overlay sets `inert` on the background, `role="dialog"` and `aria-modal="true"` on itself. Either way, move focus inside on open and return it to the trigger on close.
+
+Client-side route changes reset nothing. Update `document.title` and move focus to the new view's `<h1>` or `<main>`. Both recipes are in [focus-and-keyboard.md](focus-and-keyboard.md).
+
+## Minimum hit area
+
+WCAG 2.5.8's Level AA baseline is a 24Ã—24 CSS-pixel target, or one of its exceptions. Aim for 44Ã—44px on touch and 40Ã—40px on desktop where density permits. Extend with a pseudo-element when the visible element should stay smaller.
+
+Never let extended hit areas overlap. Give decorative layers `pointer-events: none`, so a glow never swallows the clicks meant for the control beneath it.
+
+Every drag interaction needs a single-pointer alternative, such as buttons or a menu that reorder or move the same item (2.5.7). Sizes, exceptions and collision rules are in [hit-areas.md](hit-areas.md).
+
+## Label and type every control
+
+Every input gets a `<label for>` or a wrapping `<label>`. A placeholder is never a label. Label and control share one hit target, with no dead zone between a checkbox and its text.
+
+Give fields about the user a valid `autocomplete` token. Add a descriptive `name` attribute, plus the `type` and `inputmode` that summon the right keyboard. Never block paste; users paste passwords and one-time codes. See [forms.md](forms.md).
+
+## Errors that announce
+
+Validate on submit, never by disabling submit until the form is valid. A destructive confirmation whose label states its one requirement, such as typing the object's name, may keep its button disabled until that is met. Mark failing fields `aria-invalid="true"`, point `aria-describedby` at the inline error text and focus the first invalid field. Submit behavior while the request runs is in [forms.md](forms.md).
+
+## Accessible names everywhere
+
+Icon-only buttons need a descriptive `aria-label`. Visible label text must appear in the accessible name. Decorative elements get `aria-hidden="true"`, never on a focusable element.
+
+## Pair color with a second cue
+
+Status needs a redundant cue: an icon, text or an underline alongside the color (1.4.1).
+
+This skill decides which contrast requirement applies:
+
+| Criterion | Applies to | Minimum |
+| --- | --- | --- |
+| 1.4.3 AA | Text | 4.5:1 |
+| 1.4.3 AA | Large text, at least `24px` or `18.67px` bold | 3:1 |
+| 1.4.11 AA | UI component boundaries, states and meaningful graphics | 3:1 |
+
+Inactive controls and logos are exempt. Use `better-colors` to measure the rendered pair. When it fails, report the pair and the criterion it misses, and leave the colors alone unless asked.
+
+## Honor prefers-reduced-motion
+
+Wrap movement, scale and blur in `@media (prefers-reduced-motion: no-preference)` so they are opt-in. Opacity fades, loading spinners, instant state changes and a brief press scale stay outside it. Under reduced motion, replace slides and scales with opacity cross-fades, and kill parallax and autoplay entirely. See [motion-and-zoom.md](motion-and-zoom.md).
+
+## Nothing the user needs runs on a timer
+
+Moving, blinking or scrolling content needs a visible pause control once it lasts more than 5 seconds. Auto-updating content needs one however long it runs, and a frequency control counts (2.2.2). Toasts carrying an action or an error stay until dismissed. The rules are in [motion-and-zoom.md](motion-and-zoom.md).
+
+## Announce dynamic content
+
+Three mechanisms, three jobs. `aria-describedby` carries field-specific validation. A polite live region (`role="status"`) carries non-urgent updates not tied to a control, such as toasts and result counts. `role="alert"` carries urgent untied errors and nothing else.
+
+Repeated polite announcements need a stable empty region rendered before its text updates. Dynamically inserted alerts vary in support, so test them on the screen readers you target. See [screen-readers.md](screen-readers.md).
+
+## Alt text by purpose
+
+Decorative images get `alt=""`. Informative images describe the meaning. Functional images describe the action, never the picture. The full table is in [screen-readers.md](screen-readers.md).
+
+## Structure is navigation
+
+Use headings that describe their sections and form a coherent outline. Expose one visible primary `<main>` landmark. When repeated navigation or chrome precedes it, make a "Skip to content" link the first focusable element.
+
+## Survive zoom and text resize
+
+Text must survive 200% resize (1.4.4), and the page must reflow at 320px width without horizontal scrolling (1.4.10). Text containers take `min-height`, not `height`, and `better-layout` owns the rest of that fix. Never set `maximum-scale=1` or `user-scalable=no` in the viewport meta. iOS input zoom is fixed with `better-typography`'s `16px` rule instead.
+
+## Before you finish
+
+| Pattern | Fix |
+| --- | --- |
+| `outline: none` or `outline-none` with no `focus-visible` replacement nearby | Restore the browser ring or add a verified custom one |
+| `<div onClick` or `<span onClick` | Use `<button>`, or `<a href>` when it navigates |
+| `role="button"` or `role="tab"` with no `onKeyDown` | Use the native element, or implement the APG key map |
+| `tabIndex={1}` or any positive `tabindex` | Fix the DOM order and use `0` |
+| `disabled={!isValid}` on a submit button | Keep it enabled and validate on submit |
+| `{msg && <div role="status">`, region mounted with its text | Render the empty region first and update its text |
+| `aria-live="assertive"` on a success toast | `role="status"` |
+| `<img` with no `alt` attribute | `alt=""` if decorative, otherwise describe the purpose |
+| `aria-label` whose text omits the visible label | Start the name with the visible text |
+| `aria-hidden` on an ancestor of a button, link or input | Remove it, or make the subtree inert |
+| `maximum-scale=1` or `user-scalable=no` | Remove it |
+| Tooltip on a natively `disabled` control | Text beside it, or `aria-disabled` so it stays focusable |
+| `onDragStart` or a drag library with no button alternative | Add a single-pointer path to the same result |
+
+## Reporting
+
+**Verification.** Without a browser: accessible names on every interactive element, keyboard handlers on non-native controls, focus styles, `prefers-reduced-motion` guards and form labels bound to their inputs. With one: tab the flow in order, read computed names and roles from the accessibility tree, confirm a visible focus indicator at every stop and run an automated audit. Report every check you could not run as `Not verified`.
+
+A standalone review takes its severity ladder and format from [reporting.md](reporting.md).
+
+ succeeded in 2830ms:
+---
+name: better-layout
+description: Sets grouping, alignment, reading order, responsive structure and room for translated text, so a layout holds up when it is resized, translated or mirrored.
+---
+
+# Layout
+
+This skill sets grouping, alignment, spacing and responsive structure. It then stress-tests that structure by resizing it, translating it and mirroring it for RTL.
+
+Write every fix in the project's styling system. The numbers below apply only where the project has no spacing scale or density system; otherwise use its tokens. A finding needs a failure you can show, such as a clip, an overlap, a broken mirror or a misread group. A value that differs from these starting points is not one.
+
+Hit areas and focus behavior belong to `better-accessibility`. Radius and shadows belong to `better-ui`, and animation to `better-motion`. Line length, text spacing and truncation mechanics belong to `better-typography`. The words themselves belong to `better-writing`.
+
+## Group with space, not lines
+
+Space groups first, background shapes second, separator lines last and only where space alone can't carry the structure. The gap between groups is at least 2Ã— the gap within one, so `8px` inside a group means `16px` or more between groups. Recipes are in [grouping-and-alignment.md](grouping-and-alignment.md#group-with-space-not-lines).
+
+## Keep controls distinct from content
+
+Give every interactive element a background shape, a border, an underline or a consistent placement zone such as a toolbar. A control styled like the static text beside it does not read as a control. See [grouping-and-alignment.md](grouping-and-alignment.md#keep-controls-distinct-from-content).
+
+## Align to shared edges
+
+Pick a small set of alignment edges and put everything on them. Use one project spacing step per level of nesting, where `16px` is a useful default. See [grouping-and-alignment.md](grouping-and-alignment.md#align-to-shared-edges).
+
+## Logical properties for anything that mirrors
+
+Write direction-dependent layout as leading and trailing: `margin-inline-start`, `padding-inline-end`, `inset-inline-start`, `text-align: start`. Reserve physical left and right for physical geometry such as safe-area insets. The mapping table and the RTL progression rules are in [grouping-and-alignment.md](grouping-and-alignment.md#logical-properties-for-anything-that-mirrors).
+
+## Order by importance
+
+The most important content sits near the top and the leading edge. Within a row, identifying content leads and metadata and actions trail. Visual order matches DOM order, so never move content out of source sequence with `order`, `row-reverse` or grid placement. See [grouping-and-alignment.md](grouping-and-alignment.md#order-by-importance).
+
+## One primary action per view
+
+Give each view one primary action. Once a view has more than 3 secondary actions, put them behind a menu. Prefer a short view that links deeper over one long view that shows everything at the top level. `better-colors` owns how color marks the primary action.
+
+## Hint at hidden content
+
+Every piece of off-screen or collapsed content needs a visible cue. Use the project's established cue, let the next item peek `16â€“32px` past the scroll edge or show a disclosure control.
+
+A truncated value the user needs has a way to the full text: an expand control, a detail view or a tooltip that is also keyboard-reachable. Truncation mechanics are `better-typography`'s. Recipes are in [spacing-and-adaptivity.md](spacing-and-adaptivity.md#hint-at-hidden-content).
+
+## Borderless controls need more clearance
+
+Without an established density system, start with `12px` between adjacent bordered or filled controls. Leave `24px` between the visible glyphs of borderless text and icon controls, counting each button's own padding. Compact layouts may use less, as long as hit areas never overlap and the controls stay distinct. See [spacing-and-adaptivity.md](spacing-and-adaptivity.md#borderless-controls-need-more-clearance).
+
+## Inset buttons from the edges
+
+In content layouts, keep full-width buttons inside the layout margins, starting near `16px` inline on mobile. Edge-to-edge actions work when they follow established platform chrome, account for safe areas and stay distinguishable from system UI. See [spacing-and-adaptivity.md](spacing-and-adaptivity.md#inset-buttons-from-the-edges).
+
+## Content bleeds, controls float
+
+Backgrounds and media extend to the viewport edges. Controls and text stay inside the layout margins and safe areas. `env(safe-area-inset-*)` is non-zero only when the viewport meta includes `viewport-fit=cover`.
+
+Content scrolls beneath sticky chrome. Set `scroll-padding-block-start` to the sticky header's height, so anchored targets and focused elements never land under it. See [spacing-and-adaptivity.md](spacing-and-adaptivity.md#content-bleeds-controls-float).
+
+## Hold structure until it breaks
+
+Breakpoints come from the content, not device presets. Keep the expanded layout until it stops fitting, then collapse. Prefer container queries for component-level adaptation, and test the smallest and largest supported sizes first. See [spacing-and-adaptivity.md](spacing-and-adaptivity.md#hold-structure-until-it-breaks).
+
+## Plan for growth and clipping
+
+Translated strings grow, and short ones grow proportionally more, so a one-word button label is the riskiest thing on the screen. Size text containers with `max-width` and `min-height`, never a fixed width or height, and let rows wrap. Test with pseudo-localization and one long-string locale such as German.
+
+Never park a critical action where resizing, zoom or scrolling clips it. Keep it in the normal flow or in stable chrome. See [spacing-and-adaptivity.md](spacing-and-adaptivity.md#plan-for-growth-and-clipping).
+
+## Before you finish
+
+| Detection pattern | Fix |
+| --- | --- |
+| `grid-template-columns: â€¦ 1fr` or a flex child holding long text or a wide table, overflowing its track | `minmax(0, 1fr)` on the track, `min-width: 0` on the flex child |
+| `width: 100vw` | `width: 100%`; `100vw` includes the scrollbar and scrolls horizontally on desktop |
+| `height: 100vh` on a full-height mobile pane | `100dvh` tracks the toolbar. The on-screen keyboard resizes only the visual viewport, so keep the bottom action in stable chrome |
+| `height:` with a fixed length on a box holding text | `min-height`, or `max-height` with `overflow-y: auto` |
+| `@media (max-width: â€¦)` inside a reusable component | `@container` on the component's parent |
+| `container-type: inline-size` on a flex item, inline-block or absolute element with no width | Give it a definite width; size containment collapses a shrink-to-fit box to zero |
+| `env(safe-area-inset-*)` with no `viewport-fit=cover` in the viewport meta | Add it, or the insets resolve to `0` |
+| `inset-inline-*` or `*-inline-*` combined with `safe-area-inset-left` or `-right` | Physical `left` or `right` with the matching inset, plus a `[dir="rtl"]` override |
+| `float: left` on mirrored UI | `float: inline-start` |
+| `translateX` or `background-position: left` on mirrored UI | A `[dir="rtl"]` override; neither has a logical form |
+| Sticky header with no `scroll-padding-block-start` | Set it to the header height |
+
+## Reporting
+
+**Verification.** Without a browser, check logical properties in place of physical ones, container and media queries against the supported viewport list and DOM order against visual order. With one, check every supported width, 320px, 200% zoom and the RTL mirror. Report every check you could not run as `Not verified`.
+
+A standalone review takes its severity ladder and format from [reporting.md](reporting.md).
+
+ succeeded in 2800ms:
+---
+name: better-motion
+description: Decides what should animate and builds it, with exact values for duration, easing, scale and distance and recipes for enters, exits, icon swaps, shared layout animation and drag.
+---
+
+# Motion
+
+This skill decides whether an element should move and gives the values and recipes for when it should. It covers transitions, springs, enters and exits, icon swaps, shared layout animation, animated height and drag.
+
+## Less motion, exact values
+
+The first question is whether to animate at all, and the answer is often no. Add motion where the request asks for it or a principle here calls for it. Removing an animation is a valid fix.
+
+The values come in two kinds. The press scale, the icon cross-fade, the stagger and the spring bounce are exact, so `0.96` is not `0.95`. The duration, scale and distance tables are starting points for desktop web. Adjust them by eye for the element's size and the distance it travels. Full-screen transitions on mobile run longer and travel farther.
+
+Keep the project's motion library, tokens and curves, and match its motion language wherever no principle here gives a value. A deliberate and consistent project convention is a preference and not a finding. That covers a value too, so a project that presses to `0.95` on every button keeps it. The same detail done two ways within the project is a finding.
+
+The reduced-motion requirement, pause controls and the single-pointer alternative to a drag belong to `better-accessibility`. Surfaces, icon weight and color and hover gating belong to `better-ui`. The layout an animation moves between belongs to `better-layout`.
+
+## How often it is seen decides whether it moves
+
+Keystrokes, row hovers and the content behind a tab change instantly, or with a transition of `150ms` or less on `opacity` or `background-color`. A tab's indicator may still travel between tabs. See [transitions.md](transitions.md#high-frequency-motion).
+
+A menu people open many times a day skips its opening animation and animates only as it closes. A context menu and a command menu count, and a menu on a settings page does not. Reserve expressive motion for infrequent moments such as a view's first load, a success state or an empty state.
+
+Every animated state change also leaves a static cue in the form of a color, icon or label. Motion is never the only feedback channel.
+
+## Transitions, not keyframes, for interactive state
+
+Drive interactive state changes with CSS transitions or a motion library's springs, which retarget when the user reverses mid-flight. Keyframes run a fixed timeline and cannot reverse, so reserve them for sequences that run once. See [transitions.md](transitions.md).
+
+## Duration follows size
+
+Small elements move fast and large ones take longer:
+
+| Element | Enter |
+| --- | --- |
+| Tooltips and other small elements | `150ms` |
+| Dropdowns and menus | `250ms` |
+| Modals, drawers and panels | `350ms`â€“`450ms` |
+
+An exit runs shorter than its enter, so a dropdown that opens in `250ms` closes in `150ms`.
+
+## Ease out, and spring what has weight
+
+Enters, exits and state changes take `ease-out`. Loading indicators and other continuous loops take `linear`. A sheet opening, a shape morphing, a drag settling and a slider thumb take a spring, because they imitate a physical object.
+
+A color or opacity change never takes a spring, since nobody can see the difference. CSS has no practical spring. Without a motion library, stand in with `cubic-bezier(0.2, 0, 0, 1)` at the same duration.
+
+## Springs take a duration and no bounce
+
+Write a spring as `{ type: "spring", duration: 0.3, bounce: 0 }`, and bounce is always `0`. Use `0.3` for small swaps, `0.4` for a tab indicator and `0.45` for a drawer.
+
+Where one surface shares a spring, set it once on `MotionConfig` and leave `transition` off the children. See [transitions.md](transitions.md#one-transition-for-the-surface).
+
+## Scale shrinks as the element grows
+
+A tooltip or dropdown enters from `0.96` or `0.97`. A modal or panel enters from `0.98` or `0.99`, because a large surface scaling from `0.95` changes too much of the screen. A modal or panel exits to `0.99`, a smaller change than its enter.
+
+## Scale from the trigger
+
+Set `transform-origin` toward the element that opened the popup, never the default center. Base UI and Radix publish that side as a CSS variable. A badge or indicator in a corner scales from that corner. A dialog centered on the screen keeps the center. See [enter-exit.md](enter-exit.md#origin-from-the-trigger).
+
+## Movement shows where it came from
+
+Travel only far enough to show direction:
+
+| Movement | Distance |
+| --- | --- |
+| A text swap | `4px` |
+| A page transition | `8px` |
+| Dropdowns, tooltips and most elements | `8px`â€“`32px` |
+| Sheets and side panels | Up to `70%` of their own width or height |
+
+A dropdown moves away from its trigger, a panel enters from the side it was opened from and a tab indicator travels between the two tabs.
+
+## Press scales to 0.96
+
+A pressed button scales to `0.96` over `150ms` with `ease-out`, and a disabled one never scales. Give the button an opt-out where the motion would distract, through the component's existing variant API or a `static` prop. See [recipes for CSS, Tailwind and Motion](transitions.md#scale-on-press).
+
+## Stagger infrequent entrances by 100ms
+
+Where sequence communicates hierarchy in a staged entrance, split the content into semantic chunks such as title, description and actions. Stagger them `100ms` apart, each entering with opacity, `4px` of blur and `12px` of `translateY` over `300ms` with `ease-out`. Never stagger routine interactions. See [enter-exit.md](enter-exit.md).
+
+## Exits are shorter and smaller than enters
+
+Exit with opacity, `4px` of blur and a fixed `-12px` `translateY` over `150ms` with `ease-out`, never the full container height. Slide fully out only where the destination carries meaning, such as a drawer closing. Remove the element instantly where motion adds no information. See [enter-exit.md](enter-exit.md#exit-animations).
+
+## Skip state animations on first render
+
+Set `initial={false}` on an `AnimatePresence` that wraps a state swap, so the default state does not animate in on mount. Never set it around an intentional entrance such as a staggered hero. See [transitions.md](transitions.md#skip-animation-on-page-load).
+
+## Cross-fade contextual icons with exact values
+
+Where an icon swaps on an infrequent state change, such as play to pause or copy to copied, cross-fade it. Scale runs `0.25` to `1`, opacity `0` to `1` and blur `4px` to `0px`. With a motion library, use the `0.3` spring. Without one, keep both icons in the DOM and cross-fade over `300ms` with `cubic-bezier(0.2, 0, 0, 1)`.
+
+A tab's icon swap and the actions a row reveals on hover fall under **How often it is seen decides whether it moves**. Both recipes are in [icon-transitions.md](icon-transitions.md).
+
+## One layoutId per shared element
+
+Motion animates between two elements that share a `layoutId`, even when they render in different places with different sizes. Give each pair its own id. Unrelated elements that share one, such as list rows or two tab groups, animate into each other.
+
+The two may be mounted together. Where the origin stays on the page, as a card does behind its dialog, Motion cross-fades them. Wrap the new element in `AnimatePresence` so it animates back to the origin on close.
+
+Leave `initial` and `exit` off an element with a `layoutId`, because they run during the move. Pass a value that differs between the two states, such as `borderRadius`, through `animate` and never a class. See [layout-animation.md](layout-animation.md).
+
+## Choose the AnimatePresence mode by where the children sit
+
+| Mode | Use |
+| --- | --- |
+| `sync`, the default | The children occupy different places and can animate at once |
+| `wait` | The new child may enter only after the old one has left |
+| `popLayout` | The children cross-fade in the same place |
+
+A child that swaps for another carries a `key` that changes with the state, because the key change is what runs the exit and the enter. A single child that mounts and unmounts needs none. See [layout-animation.md](layout-animation.md#presence-modes).
+
+## Measure the content to animate height
+
+A container whose content changes stays at `height: auto` on both sides, so it snaps to the new size. Measure an inner wrapper with a `ResizeObserver` and animate the outer element to that number.
+
+The measuring `ref` goes on the inner wrapper, never on the element whose height animates. The measurement is `0` until the content mounts, so give the first state a fixed height. Skip the animation where the content changes on every keystroke, such as a results list. See [layout-animation.md](layout-animation.md#animated-height).
+
+## A drag ends where you decide
+
+A row that snaps open and closed sets `dragMomentum={false}`, so it lands on a snap point and never where velocity throws it. Set `dragConstraints` to the outermost snap points and `dragElastic` to `0.05`. On release, animate to the nearest snap point with a spring. The commit threshold is half the distance to that point. See [drag.md](drag.md).
+
+Prefer Motion's gesture props over hand-wired pointer events. `whileTap` also fires on the Enter key, and `whileHover` ignores touch. The table is in [drag.md](drag.md#gesture-props).
+
+## Gate motion behind the reduced-motion preference
+
+`better-accessibility` owns the requirement. Where a recipe in the reference files shows only the full-motion form, add this gate when you use it. A global reduced-motion reset in the project's stylesheet counts as the gate for CSS transitions and animations. It never reaches a Motion component, which needs `MotionConfig` or `useReducedMotion()`. Run movement, blur and entrance or exit scale only under `prefers-reduced-motion: no-preference`. The press scale stays, because it is brief feedback and not travel. Under reduced motion, replace them with an opacity cross-fade rather than removing the element instantly. Recipes for CSS, Tailwind and Motion are in [transitions.md](transitions.md#reduced-motion-fallback).
+
+## Suppress transitions on theme switch
+
+Disable every transition for the theme swap, force a style flush and restore transitions after the next frame. Otherwise every color transition fires at once and the switch smears. See the [recipe](transitions.md#suppress-transitions-on-theme-switch).
+
+## Transition only what changes
+
+Name the exact properties, as in `transition-property: scale, opacity`, and never `all`. Animate `transform`, `opacity`, `filter` and `clip-path`, which skip layout. Measured height is the one layout property worth animating. See [performance.md](performance.md).
+
+## will-change fixes a jump you have seen
+
+Add `will-change` only after you see the first frame stutter, or the element shift by `1px`â€“`2px` as its animation starts or settles. That shift shows most in Safari on iOS. Name the property you animate: `scale` for `scale`, `transform` for `transform`. Limit it to transform properties, `opacity` and `filter`, and never use `all`. See [performance.md](performance.md#use-will-change-sparingly).
+
+## Load only the Motion features in use
+
+Where the project wraps the app in `LazyMotion`, use the `m` components from `motion/react-m` and check which feature set it loads. Shared layout animation and drag need `domMax`, and do nothing under `domAnimation`. The feature sets are in [performance.md](performance.md#lazy-motion).
+
+## Slow it down before you call it done
+
+Speed hides flaws. Replay every animation you built or changed at a tenth of its speed and step through it, then fix what shows and check again at full speed. The flaws to look for and the ways to slow each kind of animation are in [slow-motion.md](slow-motion.md).
+
+## Before you finish
+
+| Detection | Fix |
+| --- | --- |
+| `transition-all` or `transition: all` | Name the changing properties |
+| `animation:` set on `:hover`, `.open` or another toggled class | A transition on the same properties |
+| `active:scale-95`, `scale-90` or `whileTap` below `0.96`, in a project with no single press value | `0.96` |
+| `:active` scale with no `:disabled` exclusion | `:not(:disabled):active`, or `enabled:active:` on an element that is never a link |
+| `bounce:` set to anything but `0` | `bounce: 0` |
+| A spring on a transition that changes only color or opacity | `ease-out` with a duration |
+| A modal or panel entering from a `scale` below `0.98` | `0.98` |
+| A popup anchored to a trigger with no `transform-origin`, or `origin-center` | The library's origin variable |
+| An exit with the same duration and distance as its enter | `150ms` and a fixed `12px` |
+| `opacity: 0` in a base rule that only an `animation` reveals | Hidden state in the `from` keyframe, `animation-fill-mode: both` |
+| `translate`, `filter`, `motion.*`, `m.*` or a `scale` other than the press with no `prefers-reduced-motion`, `motion-safe:`, `MotionConfig` or global guard | Gate it and cross-fade opacity under reduced motion |
+| A `motion.*` or `m.*` element whose only guard is a stylesheet reset | `MotionConfig reducedMotion="user"` |
+| `filter` animated by Motion with `MotionConfig reducedMotion` as its only guard | Branch on `useReducedMotion()` |
+| Color transitions plus a theme toggle with no `disableTransitionOnChange` or override | The theme-switch suppression recipe |
+| `will-change: all`, or `will-change` on an element that never animates | Name the animated property or delete it |
+| One `layoutId` on unrelated elements, such as list rows or two tab groups | An id for each pair, built from the item's key |
+| `initial` or `exit` props on a `layoutId` element | Remove them, and keep `AnimatePresence` only where the origin stays mounted |
+| A child of `AnimatePresence` that swaps for another with no `key` | Key it by the state |
+| `height: "auto"` animated on a container whose children swap | The measured height |
+| A measuring `ref` on the element whose height animates | An inner wrapper |
+| A snapping drag with `dragMomentum` left on | `dragMomentum={false}` |
+| `layoutId` or `drag` under `LazyMotion features={domAnimation}` | `domMax` |
+
+## Reporting
+
+**Verification.** Without a browser, read every animated state from the code with its properties, durations, easings and origin. With one, walk each state, reverse it mid-flight and replay it slowed as [slow-motion.md](slow-motion.md) describes. Report every check you could not run as `Not verified`.
+
+A standalone review takes its severity ladder and format from [reporting.md](reporting.md).
+
+ succeeded in 2898ms:
+---
+name: better-writing
+description: Writes and reviews interface copy, from labels and errors to empty states and confirmations, so it matches the product's voice and tells people what to do next.
+---
+
+# Writing
+
+This skill writes and reviews interface copy such as labels, errors, empty states and confirmations, along with the terms that run through them. It matches the product's existing voice and flags copy that misleads people or leaves them without a way forward.
+
+A deliberate brand voice is not a defect. Raise a departure from plain language only when it creates inconsistency, ambiguity, translation risk or a tone the stakes don't support. Rewording that merely suits your taste is not a finding.
+
+How copy renders, including `text-transform`, truncation and smart punctuation, belongs to `better-typography`. Error markup, announcements and the attributes that carry accessible names belong to `better-accessibility`. Room for translated strings belongs to `better-layout`.
+
+## Inventory the existing strings first
+
+Before writing or reviewing, find where the copy lives and read the copy around the change:
+
+1. Search for the translation call (`t(`, `i18n.`, `<FormattedMessage`, `$t(`) and the locale files it reads, such as `locales/**/*.json`, `messages/*.json`, `*.po` and `*.strings`. Copy may also come from a CMS or the API.
+2. List the noun used for each object and the verb used for each action, as in "project" or "workspace" and "Delete" or "Remove".
+3. Note the case used per element type and any voice or content style guide.
+
+New copy uses the terms on that list. A synonym is a finding only where the same thing is named two ways.
+
+## One voice, one vocabulary
+
+The product has one voice and its existing copy establishes it. A local edit does not get to invent a new one. If it's "Archive" in the menu, it isn't "Move to storage" in the toast.
+
+A multi-step flow uses one vocabulary throughout: "Get started" to enter, either "Continue" or "Next" to advance, "Done" to finish. Tone flexes with the stakes:
+
+| Context | Tone |
+| --- | --- |
+| Success, onboarding, empty states | Warm, can be light |
+| Routine actions, settings | Neutral, minimal |
+| Errors, destructive confirmations | Calm, plain, zero playfulness |
+| Data loss, security | Serious, explicit |
+
+## Address the reader directly
+
+In instructional copy, write "you", not "the user". In errors, "we" reads as deflection, so prefer "Unable to load content. Check your connection and try again." An established first-person voice can stay in low-stakes copy where it still reads clearly.
+
+Use possessives sparingly: "Favorites" beats "Your favorites". Never mix perspectives in one flow, such as "My account" beside "Your settings".
+
+## Plain words over clever ones
+
+Choose words a tired reader gets on the first pass, and delete every word that does no work. No idioms, no colloquialisms and no humor that won't translate.
+
+Skip unnecessary gender: "Subscribers can post recipes", not "each subscriber can post his or her recipes". Match the input device: "tap" on touch, "click" with a pointer, "select" when both are possible.
+
+## Build strings whole
+
+Never assemble a sentence from fragments around a variable (`"You have " + n + " new messages"`), because word order changes per language. Write one message with placeholders, and use the locale's plural rules rather than `n === 1 ? "" : "s"`. Many languages have more than two plural forms. Format numbers, dates and lists through `Intl`. Recipes are in patterns.md under [plurals](patterns.md#plurals-and-placeholders) and [locale formatting](patterns.md#locale-formatting).
+
+## Verb-first buttons
+
+A button label starts with a verb naming the action: "Send", "Save draft", "Delete project". Never "OK!" or "Let's go!".
+
+An icon-only button's accessible name follows the same rule. It names the action, "Delete project", never the glyph, "Trash icon". The attribute that carries it is `better-accessibility`'s.
+
+## Links describe their destination
+
+Link text makes sense out of context, because screen-reader users navigate by a list of the page's links. Write "Read the billing docs", never "Click here".
+
+A bare "Learn more" breaks down as soon as two appear on one page. Suffix each one: "Learn more about exports".
+
+## One capitalization policy
+
+Pick title case or sentence case per element type, then apply it to every instance of that type. Sentence case is the default where the project has no policy. "Save Changes" beside "Discard changes" reads as sloppiness.
+
+## Settings describe the ON state
+
+Label a toggle for what happens when it is on. "Send read receipts" lets users infer the off state; "Don't send read receipts" turns the toggle into a double negative.
+
+Link straight to a referenced setting rather than describing the path to it: a "Notification settings" link, not "Go to Settings > Notifications > Email".
+
+## Errors say how to fix, next to where it broke
+
+An error is an instruction, and it belongs beside the field that failed:
+
+| Bad | Good |
+| --- | --- |
+| That password is too short | Choose a password with at least 8 characters |
+| Invalid date | Enter a date as DD/MM/YYYY |
+| Oops! Something went wrong. | Unable to save. Check your connection and try again. |
+
+No blame, no "oops" and no exclamation marks. Phrase hints positively, as in "Use at least 8 characters" rather than "Don't use fewer than 8". Show a known requirement as helper text before input, not only in the error. When the same error keeps firing, redesign the interaction so it cannot happen.
+
+## Undo beats confirmation
+
+Prefer undo when the action can be reversed and people perform it often, such as archiving, moving or deleting into a trash. Act at once and offer undo in the result: "Project archived. Undo".
+
+Confirm before acting when the action cannot be reversed, affects other people or destroys many items at once. The confirmation repeats the consequence, so the dialog is answerable without reading the body:
+
+- The title names the action and the object, "Delete 'Q3 report'?", never "Are you sure?".
+- The body says what is lost and what cannot be recovered, with counts where they apply.
+- The buttons are verb plus object, `Delete project` and `Cancel`, never `Yes` and `No`.
+- For an account, a workspace or a repository, ask the person to type the object's name.
+
+Templates are in [patterns.md](patterns.md#destructive-flows). The destructive button's distinct color is `better-colors`'.
+
+## Empty states point forward
+
+An empty state says what this place is and how to fill it, and offers one clear next action:
+
+```html
+<!-- Bad: a shrug -->
+<p>No results.</p>
+
+<!-- Good: orientation plus a next step -->
+<p class="font-medium">No projects yet</p>
+<p class="text-sm text-zinc-500">Projects keep your tasks and files together.</p>
+<button class="mt-4">Create a project</button>
+```
+
+A filtered empty state names the query and offers an exit: "No results for 'quarterly'. Clear filters". Never park persistent information in an empty state. It disappears the moment content exists.
+
+Loading, saving and success copy is in [patterns.md](patterns.md#status-copy).
+
+## Placeholders show an example
+
+A placeholder shows a realistic example in the format the field accepts, `name@example.com` or `DD/MM/YYYY`, never an instruction. Whether the field also needs a visible label is `better-accessibility`'s.
+
+## Before you finish
+
+| Detection pattern | Fix |
+| --- | --- |
+| `Click here`, a link reading `here` or two identical `Learn more` links | Name the destination |
+| `Oops`, `Something went wrong` or `!` in an error string | Say what failed and the next step |
+| `" + n + "`, a template literal holding a sentence fragment, or `=== 1 ? "" : "s"` | One message with a plural argument |
+| `>OK<`, `>Yes<` or `>No<` on a dialog button | Verb plus object |
+| `Are you sure` | Name the action and the object |
+| `successfully` | Cut it: "Changes saved" |
+| `Please` in a routine instruction | Cut it |
+| A toggle label starting `Don't`, `Disable` or `Hide` | Describe the ON state |
+| `aria-label="Trash"`, `"Close icon"` or `"X"` | Name the action: "Delete project", "Close dialog" |
+| `toLocaleDateString()` with no locale, or a date built from `getMonth()` | `Intl.DateTimeFormat` with the user's locale |
+| `Save Changes` beside `Discard changes` | One case per element type |
+
+## Reporting
+
+**Verification.** Check every label against the action it invokes, every error for a stated fix and every term against the inventory. Read locale files as well as components. Report strings supplied by the server or a CMS that you could not see as `Not verified`.
+
+A standalone review takes its severity ladder and format from [reporting.md](reporting.md).
+
+ succeeded in 2949ms:
+---
+name: better-colors
+description: Builds and checks color systems by generating palettes, naming semantic tokens, converting between formats and measuring contrast.
+---
+
+# Colors
+
+This skill builds and audits color systems. It generates ramps, maps their steps to roles and token names, converts notation and measures rendered contrast pairs.
+
+Never report a contrast value you did not measure, and never estimate a color you could compute. Notation, a tinted neutral and a gradient's interpolation space are project choices, not findings. A broken role mapping, a failing pair and an out-of-gamut step are findings. Perceived lightness throughout means OKLCH `L`, from `0` to `1`.
+
+Whether a pair is required to pass belongs to `better-accessibility`. Surfaces, shadows and icon color belong to `better-ui`.
+
+## Match the project's color system
+
+Reuse the project's tokens and notation. A consistent hex system beats hex with `oklch()` scattered through it.
+
+For a new system, `oklch()` is the best default, because its numbers behave the way the ramp rules below describe. Everywhere else, a color library produces the same ramp in the project's own notation ([color-formats.md](color-formats.md)).
+
+## A system is ramps, not colors
+
+One neutral ramp, one accent ramp and only the status ramps the product actually renders. A `warning` ramp nothing imports is maintenance for zero pixels. A second accent hue earns its place only when two things must be distinguishable at a glance. Otherwise use more steps of the one accent ramp.
+
+## Every step has a job
+
+A ramp is not a gradient to pick from by eye. Each step exists because a role needs it: page background, component hover, border, solid fill, body text. Do not generate a step no role consumes. Both the Tailwind `50`â€“`950` and Radix `1`â€“`12` conventions map to those roles ([palette-structure.md](palette-structure.md)).
+
+## Name primitives by hue, semantics by role
+
+Primitives name a value (`--blue-600`) and are never applied in a component. Semantic tokens name a job (`--color-text-secondary`), point at a primitive and are the only tier components reference. That seam is what lets a theme repoint colors without touching components ([token-naming.md](token-naming.md)).
+
+## Use a token only in its role
+
+Never borrow a token because its value is right today. A separator used as a text color works until borders get lighter, and then the text goes with them. If a role has no token, add the token.
+
+## Hold the hue across the ramp
+
+A ramp holds one hue end to end, peaks in vividness mid-ramp and steps more finely at the light end. Build it with a color library, never by eye ([palette-generation.md](palette-generation.md)).
+
+## One color, one meaning
+
+Use a color for one purpose across the whole interface, treating anything within `15Â°` of OKLCH hue as the same color ([color-usage.md](color-usage.md)). Never let color be the only carrier of meaning. Pair it with an icon or a label, a requirement `better-accessibility` owns.
+
+## Fill exactly one action per view
+
+When filled color encodes primary emphasis, one primary action gets it and peers stay neutral. Put the color on the background, not the label. A filled button reads as primary across the room; accent-colored text on a neutral button reads as a link.
+
+Keep an established hierarchy that already signals emphasis another way. Several colored backgrounds are fine when they encode distinct states or categories rather than competing as peers.
+
+## Measure the rendered pair, then report
+
+Measure a foreground against the background it actually renders on, not the page background. When a pair fails, report the pair, its measured value and the threshold it misses, then leave the colors alone. They are a design decision. Change them only when asked, and remeasure after ([contrast.md](contrast.md)).
+
+## Pick a gradient's interpolation space
+
+The space is a look, not a correctness setting. Default to `in oklab`, and reach for `in oklch` when a two-hue gradient goes gray in the middle ([color-usage.md](color-usage.md)).
+
+## Before you finish
+
+| Pattern | Fix |
+| --- | --- |
+| A hex, `rgb(` or `oklch(` literal in a component file where a token exists | Reuse or add the role token, in the project's notation |
+| One `oklch(` value in a codebase otherwise written in hex | Write it in the established notation unless a migration is in scope |
+| `var(--blue-600)` or `bg-blue-600` in a component file | Point a semantic token at the primitive and use that |
+| A semantic name containing a hue or a component, as in `--color-blue-button` or `--color-sidebar-gray` | Rename it for its role: `--color-accent-solid`, `--color-bg-surface` |
+| `--color-primary` and `--color-text-primary` both defined | Rename the brand token `accent` |
+| A `border` or `separator` token inside `color:`, or a `text` token inside `background:` | Add a token for the missing role |
+| `hsl(` ramp values that differ only in lightness | Rebuild with a constant perceived hue, in the project's notation |
+| `50`â€“`200` stepping as far apart in OKLCH `L` as mid-ramp steps do | Tighten the light end to about `0.04`â€“`0.05` per step |
+| One chroma or saturation number copied across every hue's ramp | Use the same proportion of each hue's own maximum |
+| A status hue within `15Â°` of the accent hue | Move it at least `15Â°` away, or give the destructive action a distinct treatment |
+| Dark tokens equal to the light ramp in reverse step order | Lower the accent's chroma, widen the dark end and remeasure every pair |
+| Color tokens set under both `prefers-color-scheme` and a `.dark` class | Pick one switching mechanism and use it throughout |
+| A contrast fix that changes hue and leaves lightness | Change lightness, the channel contrast responds to |
+| `prefers-contrast: more` overriding a color for both appearances in one block | Give each appearance its own increased-contrast value |
+| Text on a color with alpha, such as `/50`, `rgba(` or `color-mix(` with `transparent` | Measure the rendered result, or use a solid token |
+| `text-white` on a Tailwind `500` fill | Measure and report it; white on most `500` hues and several `600` hues fails 4.5:1 |
+| `oklch()` chroma beyond sRGB with no sRGB value declared before it | Declare the sRGB value first, then the vivid one inside `@media (color-gamut: p3)` |
+
+## Reporting
+
+**Verification.** Without a browser: token values, the gamut of every declared color, both theme blocks present and contrast computed from the declared token pair. With one: the background actually rendered behind the text, including opacity and any image beneath it, measured in both light and dark. Report every check you could not run as `Not verified`.
+
+A standalone review takes its severity ladder and format from [reporting.md](reporting.md).
+
+codex
+**Ainda não aprovo.** O conjunto tem consistência, mas falta hierarquia e acabamento para chegar a 8,5. Julguei o desenho das telas, sem penalizar o conteúdo repetido das miniaturas. A régua serve para comparar clareza, composição e acabamento, respeitando que o Incipit é um app de uso diário.
+
+| Tela | Nota | Fica no mesmo nível da régua? |
+|---|---:|---|
+| **A · Mandar clipes** | **8,0** | É a mais próxima em apresentação. As três opções são fáceis de comparar, mas a versão pequena perde parte do formulário. |
+| **B · Momentos da sessão** | **7,5** | Ainda não. Tem organização, mas parece um catálogo de resultados. Steam e Eklipse dão mais protagonismo ao trecho e à revisão. |
+| **C · Configurações** | **8,2** | Quase. É sóbria e bem alinhada, mas a configuração mais importante tem explicação demais e controle discreto demais. |
+| **Média** | **7,9** | **Abaixo do piso de aprovação.** |
+
+**Consertos, em ordem de impacto**
+
+1. **A, em 1024 × 700: recuperar o campo que desapareceu.**  
+   “O que você quer” some por inteiro, sem pista de continuação. Reserve o rodapé para as ações e faça o corpo rolar com indicação visível. Reduza a altura das prévias de aproximadamente 196 para 160 px nessa altura de janela. O desenho compacto precisa preservar o formulário completo.
+
+2. **B: deixar evidente como assistir antes de marcar.**  
+   As miniaturas oferecem duração e número, mas nenhum sinal claro de reprodução. Acrescente um botão de play visível e a ação “Assistir trecho”. Dê mais destaque ao horário e ao motivo, com o motivo próximo da explicação. Hoje “Virar clipe” é a interação mais explícita; falta a etapa visual de avaliar o trecho que a régua comunica tão bem.
+
+3. **B: redesenhar a timeline para leitura imediata.**  
+   Os números de 1 a 8 são minúsculos, as faixas são estreitas e a diferença entre marcado e desmarcado depende demais da intensidade da cor. Use marcadores numerados de 24 px, ligados às faixas de duração, e um check nos selecionados. A timeline deve permitir localizar os cartões sem exigir decifrar a legenda “cor cheia”.
+
+4. **A, B e C: abrir a hierarquia tipográfica.**  
+   Os títulos de página, rótulos e textos de apoio estão próximos demais em escala. Use Archivo em **26–28 px nos títulos**, **16 px nos títulos de seção** e **14–15 px no corpo**. Restrinja IBM Plex Mono a horários, durações e atalhos. Clareie o texto de leitura e reserve o azul acinzentado mais discreto para metadados. Falta a separação de planos que as referências conseguem à primeira olhada.
+
+5. **C: transformar a sugestão de momentos em um bloco mais legível.**  
+   Alinhe a chave à mesma borda direita dos controles acima e acrescente “Desligado”. Encurte a explicação para: “Grava a sessão e sugere de 5 a 10 momentos pela sua voz. Você escolhe quais salvar como clipe.” Separe abaixo: “A gravação temporária é apagada ao fechar a seleção.” Coloque **“~9 GB/h · 412 GB livres”** numa linha própria. Hoje funcionamento, escolha e descarte ficam misturados num parágrafo.
+
+6. **B: aliviar o rodapé e explicitar o descarte.**  
+   Separe “3 selecionados” do aviso sobre os 5,1 GB, em duas linhas curtas. Troque “Fechar e apagar a gravação” por **“Descartar gravação da sessão”**, com contorno discreto, mantendo “Salvar 3 clipes” como ação dominante. O rodapé atual reúne informação e ações demais numa única faixa horizontal.
+
+**O que já está no nível da régua**
+
+- **A comparação dos três enquadramentos em A:** prévias equivalentes, nomes diretos e seleção inequívoca por borda e rádio.
+- **A disciplina da paleta:** azul-marinho consistente, ação principal reconhecível e cores dos motivos usadas com contenção.
+- **A estrutura de C:** abas, alinhamento e espaço livre adequados a uma tela de configuração. Não precisa preencher o vazio.
+- **A identidade do logo:** Young Serif dá personalidade ao conjunto sem disputar espaço com a interface.
+- **A clareza de intenção em B:** motivo por trecho, marcação explícita e botão com quantidade. Essa base merece ser preservada.
+hook: Stop
+hook: Stop Failed
+tokens used
+33.490
+**Ainda não aprovo.** O conjunto tem consistência, mas falta hierarquia e acabamento para chegar a 8,5. Julguei o desenho das telas, sem penalizar o conteúdo repetido das miniaturas. A régua serve para comparar clareza, composição e acabamento, respeitando que o Incipit é um app de uso diário.
+
+| Tela | Nota | Fica no mesmo nível da régua? |
+|---|---:|---|
+| **A · Mandar clipes** | **8,0** | É a mais próxima em apresentação. As três opções são fáceis de comparar, mas a versão pequena perde parte do formulário. |
+| **B · Momentos da sessão** | **7,5** | Ainda não. Tem organização, mas parece um catálogo de resultados. Steam e Eklipse dão mais protagonismo ao trecho e à revisão. |
+| **C · Configurações** | **8,2** | Quase. É sóbria e bem alinhada, mas a configuração mais importante tem explicação demais e controle discreto demais. |
+| **Média** | **7,9** | **Abaixo do piso de aprovação.** |
+
+**Consertos, em ordem de impacto**
+
+1. **A, em 1024 × 700: recuperar o campo que desapareceu.**  
+   “O que você quer” some por inteiro, sem pista de continuação. Reserve o rodapé para as ações e faça o corpo rolar com indicação visível. Reduza a altura das prévias de aproximadamente 196 para 160 px nessa altura de janela. O desenho compacto precisa preservar o formulário completo.
+
+2. **B: deixar evidente como assistir antes de marcar.**  
+   As miniaturas oferecem duração e número, mas nenhum sinal claro de reprodução. Acrescente um botão de play visível e a ação “Assistir trecho”. Dê mais destaque ao horário e ao motivo, com o motivo próximo da explicação. Hoje “Virar clipe” é a interação mais explícita; falta a etapa visual de avaliar o trecho que a régua comunica tão bem.
+
+3. **B: redesenhar a timeline para leitura imediata.**  
+   Os números de 1 a 8 são minúsculos, as faixas são estreitas e a diferença entre marcado e desmarcado depende demais da intensidade da cor. Use marcadores numerados de 24 px, ligados às faixas de duração, e um check nos selecionados. A timeline deve permitir localizar os cartões sem exigir decifrar a legenda “cor cheia”.
+
+4. **A, B e C: abrir a hierarquia tipográfica.**  
+   Os títulos de página, rótulos e textos de apoio estão próximos demais em escala. Use Archivo em **26–28 px nos títulos**, **16 px nos títulos de seção** e **14–15 px no corpo**. Restrinja IBM Plex Mono a horários, durações e atalhos. Clareie o texto de leitura e reserve o azul acinzentado mais discreto para metadados. Falta a separação de planos que as referências conseguem à primeira olhada.
+
+5. **C: transformar a sugestão de momentos em um bloco mais legível.**  
+   Alinhe a chave à mesma borda direita dos controles acima e acrescente “Desligado”. Encurte a explicação para: “Grava a sessão e sugere de 5 a 10 momentos pela sua voz. Você escolhe quais salvar como clipe.” Separe abaixo: “A gravação temporária é apagada ao fechar a seleção.” Coloque **“~9 GB/h · 412 GB livres”** numa linha própria. Hoje funcionamento, escolha e descarte ficam misturados num parágrafo.
+
+6. **B: aliviar o rodapé e explicitar o descarte.**  
+   Separe “3 selecionados” do aviso sobre os 5,1 GB, em duas linhas curtas. Troque “Fechar e apagar a gravação” por **“Descartar gravação da sessão”**, com contorno discreto, mantendo “Salvar 3 clipes” como ação dominante. O rodapé atual reúne informação e ações demais numa única faixa horizontal.
+
+**O que já está no nível da régua**
+
+- **A comparação dos três enquadramentos em A:** prévias equivalentes, nomes diretos e seleção inequívoca por borda e rádio.
+- **A disciplina da paleta:** azul-marinho consistente, ação principal reconhecível e cores dos motivos usadas com contenção.
+- **A estrutura de C:** abas, alinhamento e espaço livre adequados a uma tela de configuração. Não precisa preencher o vazio.
+- **A identidade do logo:** Young Serif dá personalidade ao conjunto sem disputar espaço com a interface.
+- **A clareza de intenção em B:** motivo por trecho, marcação explícita e botão com quantidade. Essa base merece ser preservada.

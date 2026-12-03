@@ -87,6 +87,21 @@ public:
 	// manda um clipe da biblioteca: "enviado" (está na caixa do Edita), "guardado" (Edita não instalado: fica na fila
 	// do Play e vai sozinho depois), "fora" (caminho fora da pasta de clipes, recusado), "erro"
 	Q_INVOKABLE QString mandarProEdita(const QString &path, const QString &pedido, bool automatico);
+	// 03/12: o mesmo, com o enquadramento do vertical ("preencher" | "caber" | "desfocado"; vazio = o do Edita). O
+	// molde vem do jogo do clipe (moldeDoJogo) e vai no campo "molde" do pedido
+	Q_INVOKABLE QString mandarProEditaCom(const QString &path, const QString &pedido, bool automatico, const QString &enquadramento);
+	// molde por jogo (slug de um molde do Edita; vazio = o padrão dele) e o último enquadramento usado no jogo
+	Q_INVOKABLE QString moldeDoJogo(const QString &jogo) const;
+	Q_INVOKABLE bool setMoldeDoJogo(const QString &jogo, const QString &molde);
+	Q_INVOKABLE QString enquadramentoDoJogo(const QString &jogo) const;
+	Q_INVOKABLE QVariantList moldesDoEdita() const;           // [{slug, nome}] que o Edita registrou (valor "moldes")
+	// sugestão de momentos no fim da sessão (03/12): desligada por padrão; ligada, grava a sessão inteira em partes de
+	// ~1 min numa pasta temporária, e a pessoa escolhe os trechos no fim. Nada é cortado nem enviado sem o clique dela
+	Q_INVOKABLE bool sugestaoLigada() const;
+	Q_INVOKABLE void setSugestao(bool ligada);
+	Q_INVOKABLE QVariantMap espacoSessao() const;             // livreGb, gbPorHora (medido ou estimado), pasta
+	Q_INVOKABLE QString pastaSessoes() const;                 // onde ficam as gravações de sessão
+	Q_INVOKABLE bool apagarGravacaoSessao(const QString &pasta);   // só pasta dentro de pastaSessoes()
 	Q_INVOKABLE int entregarPendentes();                      // fila guardada -> caixa do Edita, quando ele existir
 	Q_INVOKABLE bool abrirEdita();                            // sobe o servidor do Edita (se fechado) e abre a página
 	Q_INVOKABLE QString defaultEditingInbox() const;
@@ -110,6 +125,10 @@ signals:
 	void libraryChanged();
 	void obsStatus(const QString &text, bool ok);
 	void editaMudou(const QString &path, const QString &estado);   // estado de um clipe no Edita (enviado, guardado, erro)
+	void sugestaoMudou();
+	// a transmissão acabou com a sugestão ligada: pasta com parte-0001.mp4..., jogo e segundos gravados
+	void sessaoGravada(const QString &pasta, const QString &jogo, double segundos);
+	void sessaoSemEspaco(double livreGb);                     // não gravou a sessão: pouco espaço no disco
 
 private:
 	explicit ClipRecorder(QObject *parent = nullptr);
@@ -122,7 +141,18 @@ private:
 	void stopMic();
 	void makeThumbnail(const QString &mp4);
 	void obsSave();
-	QString entregarProEdita(const QString &path, const QString &pedido, bool automatico, const QString &entrada);
+	QString entregarProEdita(const QString &path, const QString &pedido, bool automatico, const QString &entrada,
+		const QString &molde = QString(), const QString &enquadramento = QString());
+	void sessaoParteLocked(qint64 ate_us, bool fim);           // grava a parte [sessao_ini_us, ate_us) (mutex preso)
+	// gravação da sessão (sugestão ligada)
+	bool sessao_gravando = false;
+	bool sessao_cheio = false;       // o disco encheu no meio: parou de gravar partes novas
+	std::atomic<int> sessao_escrevendo{0};
+	QString sessao_pasta;
+	qint64 sessao_ini_us = -1;      // começo da parte aberta (um quadro-chave)
+	int sessao_partes = 0;
+	double sessao_segundos = 0;
+	qint64 sessao_bytes = 0;
 	void marcarEdita(const QString &path, const QString &estado);
 
 	struct Packet { QByteArray data; qint64 t_us; bool video; bool key; };
