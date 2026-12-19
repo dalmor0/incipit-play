@@ -1,0 +1,125 @@
+# Incipit Play pro Mac com chip Apple (19/12/2026). Tirado do build-macos-arm.yml do chiaki-ng (upstream) e do
+# scripts/macos-dmg.sh. Sem Developer ID da Apple (gasto que espera o sim do Gustavo): assinatura local (ad hoc).
+# Baixado pelo navegador, abrir com botão direito > Abrir, ou:
+#   xattr -dr com.apple.quarantine "/Applications/Incipit Play.app"
+# O módulo de edição (clipes) continua só no Windows: o pacote dele é python.exe, ffmpeg.exe e tar.exe do Windows.
+name: Incipit Play macOS
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - .github/workflows/incipit-macos.yml
+  workflow_dispatch:
+
+concurrency:
+  group: incipit-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Incipit Play (macOS arm64)
+    # macos-14 saiu do ar em 02/11/2026
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install protobuf
+        run: |
+          pip3 install --user 'protobuf>=5,<6' --break-system-packages
+
+      - name: Install brew dependencies
+        run: |
+          brew update
+          brew uninstall pkgconfig || true
+          brew install --force qt@6 ffmpeg pkgconfig opus openssl@3 cmake ninja nasm protobuf@29 speexdsp libplacebo wget python-setuptools json-c miniupnpc libevent
+          brew unlink openssl@4 || true
+
+      - name: Install sdl2-compat
+        run: |
+          sudo INSTALL_PREFIX=/usr/local scripts/build-sdl2-compat.sh
+          sudo cp /usr/local/lib/pkgconfig/sdl2-compat.pc /usr/local/lib/pkgconfig/sdl2.pc
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DCHIAKI_ENABLE_CLI=OFF -DCHIAKI_ENABLE_STEAMDECK_NATIVE=OFF -DOPENSSL_ROOT_DIR="$(brew --prefix)/opt/openssl@3" -DOPENSSL_INCLUDE_DIR="$(brew --prefix)/opt/openssl@3/include" -DOPENSSL_CRYPTO_LIBRARY="$(brew --prefix)/opt/openssl@3/lib/libcrypto.dylib" -DOPENSSL_SSL_LIBRARY="$(brew --prefix)/opt/openssl@3/lib/libssl.dylib" -DCMAKE_PREFIX_PATH="$(brew --prefix)/opt/openssl@3;$(brew --prefix)/opt/qt@6;$(brew --prefix)/opt/protobuf@29"
+
+      - name: Build
+        run: |
+          export CPATH=$(brew --prefix)/opt/ffmpeg/include
+          cmake --build build --config Release --clean-first --target chiaki
+
+      - name: Deploy
+        run: |
+          APP="Incipit Play.app"
+          EXE="IncipitPlay-app"
+          ls build/gui
+          rm -rf "$APP" IncipitPlay.dmg
+          cp -a "build/gui/$EXE.app" "$APP"
+          cp scripts/qtwebengine_import.qml gui/src/qml/
+          $(brew --prefix)/opt/qt@6/bin/macdeployqt "$APP" -qmldir="$PWD/gui/src/qml" -libpath=$(brew --prefix)/lib
+          mkdir -p "$APP/Contents/Resources/vulkan/icd.d"
+          wget -q https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar && tar xf MoltenVK-macos.tar
+          cp MoltenVK/MoltenVK/dynamic/dylib/macOS/* "$APP/Contents/Resources/vulkan/icd.d"
+          $(brew --prefix)/opt/qt@6/bin/macdeployqt "$APP" -qmldir="$PWD/gui/src/qml" -libpath=$(brew --prefix)/lib
+          if [[ -d "$APP/Contents/Frameworks/QtWebEngineCore.framework/Helpers/QtWebEngineProcess.app" ]]; then
+            ln -s ../../../../../../../Frameworks "$APP/Contents/Frameworks/QtWebEngineCore.framework/Helpers/QtWebEngineProcess.app/Contents"
+          fi
+          cp /usr/local/lib/libSDL3.dylib "$APP/Contents/MacOS/libSDL3.dylib"
+          cp /usr/local/lib/libSDL2-2.0.0.dylib "$APP/Contents/MacOS/libSDL2-2.0.0.dylib"
+          install_name_tool -id @executable_path/libSDL3.dylib "$APP/Contents/MacOS/libSDL3.dylib"
+          install_name_tool -id @executable_path/libSDL2-2.0.0.dylib "$APP/Contents/MacOS/libSDL2-2.0.0.dylib"
+          for old in /usr/local/lib/libSDL3.dylib @rpath/libSDL3.dylib /opt/homebrew/lib/libSDL3.dylib; do
+            install_name_tool -change "$old" @executable_path/libSDL3.dylib "$APP/Contents/MacOS/libSDL2-2.0.0.dylib" || true
+          done
+          for old in /usr/local/lib/libSDL2-2.0.0.dylib @rpath/libSDL2-2.0.0.dylib /opt/homebrew/lib/libSDL2-2.0.0.dylib; do
+            install_name_tool -change "$old" @executable_path/libSDL2-2.0.0.dylib "$APP/Contents/MacOS/$EXE" || true
+          done
+          ln -s libvulkan.1.dylib "$APP/Contents/Frameworks/vulkan"
+          cp LICENSES/AGPL-3.0-only-OpenSSL.txt "$APP/Contents/Resources/LICENSE-AGPL-3.0.txt"
+          cp COPYING "$APP/Contents/Resources/COPYING.txt"
+          echo "Incipit Play is based on chiaki-ng (https://github.com/streetpea/chiaki-ng), AGPL-3.0. Source code: https://github.com/dalmor0/incipit-play" > "$APP/Contents/Resources/CODIGO-FONTE.txt"
+          codesign --force --entitlements gui/entitlements.xml --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          file "$APP/Contents/MacOS/$EXE"
+
+      - name: Package DMG
+        run: |
+          scripts/macos-dmg.sh "Incipit Play.app" IncipitPlay.dmg || {
+            echo "macos-dmg.sh falhou; .dmg simples pelo hdiutil"
+            rm -f IncipitPlay.dmg
+            hdiutil create -volname "Incipit Play" -srcfolder "Incipit Play.app" -ov -format UDZO IncipitPlay.dmg
+          }
+          codesign --force --sign - IncipitPlay.dmg
+          V_MAJ="$(grep 'CHIAKI_VERSION_MAJOR' CMakeLists.txt | grep -Eo '[0-9]+')"
+          V_MIN="$(grep 'CHIAKI_VERSION_MINOR' CMakeLists.txt | grep -Eo '[0-9]+')"
+          V_PAT="$(grep 'CHIAKI_VERSION_PATCH' CMakeLists.txt | grep -Eo '[0-9]+')"
+          PKG="IncipitPlay-$V_MAJ.$V_MIN.$V_PAT-${GITHUB_SHA::7}-arm64.dmg"
+          mv IncipitPlay.dmg "$PKG"
+          ls -la "$PKG"
+          echo "PKG=${PKG}" >> $GITHUB_ENV
+
+      - name: Abrir o app por 15 s (fumaça)
+        continue-on-error: true
+        run: |
+          "Incipit Play.app/Contents/MacOS/IncipitPlay-app" > abrir.log 2>&1 &
+          PID=$!
+          sleep 15
+          if kill -0 "$PID" 2>/dev/null; then echo "ABRIU: processo vivo depois de 15 s"; VIVO=1; else echo "CAIU antes de 15 s"; VIVO=0; fi
+          tail -n 60 abrir.log || true
+          kill "$PID" 2>/dev/null || true
+          test "$VIVO" = 1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: IncipitPlay-macos-arm64
+          path: ${{ env.PKG }}
+          if-no-files-found: error
+          retention-days: 30
